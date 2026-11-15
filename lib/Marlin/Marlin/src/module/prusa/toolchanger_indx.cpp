@@ -199,7 +199,7 @@ bool PrusaToolChanger::tool_change(const std::variant<PhysicalToolIndex, NoTool>
             }
         }
 
-        final_tool_change_moves({ .return_position = return_position, .return_type = return_type, .levelling_active = levelling_active, .z_return = z_return, .tool_offset_diff = tool_offset_diff });
+        final_tool_change_moves({ .return_position = return_position, .return_type = return_type, .levelling_active = levelling_active, .z_return = z_return, .tool_offset_diff = tool_offset_diff, .tune_free_travel = true });
     }
 
     return true;
@@ -553,7 +553,7 @@ bool PrusaToolChanger::park_procedure(PhysicalToolIndex tool) {
     const auto park_pos = tool_park_position(tool);
 
     // Move to dock X, then to safe Y in front of dock
-    mapi::park({ .x = park_pos.x, .y = park_pos.y });
+    mapi::park({ .x = park_pos.x, .y = park_pos.y }, mapi::ParkArgs::for_toolchange());
     planner.synchronize();
 
     // Approach unlock position
@@ -732,7 +732,7 @@ bool PrusaToolChanger::pickup_procedure(PhysicalToolIndex tool) {
     const float safe_y = info.dock_y + DOCK_SAFE_Y_OFFSET;
 
     // Move to dock X, then to safe Y in front of dock
-    mapi::park({ .x = info.dock_x, .y = safe_y });
+    mapi::park({ .x = info.dock_x, .y = safe_y }, mapi::ParkArgs::for_toolchange());
     planner.synchronize();
 
     // Move into dock — nozzle enters head
@@ -845,7 +845,7 @@ void PrusaToolChanger::final_tool_change_moves(const FinalToolChangeMoves &args)
         mapi::park({ .y = current_position.y + DOCK_BACKOFF_Y_OFFSET });
     } else if (args.return_type > tool_return_t::no_return) {
         // Move back to the original (or adjusted) position.
-        mapi::park({ .x = return_position.x, .y = return_position.y });
+        mapi::park({ .x = return_position.x, .y = return_position.y }, args.tune_free_travel ? mapi::ParkArgs::for_toolchange() : mapi::ParkArgs {});
     }
 
     // Now move down in Z

@@ -21,6 +21,15 @@ namespace nozzle_cleaner {
 
 constexpr ConstexprString directory { "nozzle_cleaner" };
 
+#if HAS_INDX()
+static Sequence loaded_sequence = Sequence::clean;
+static std::optional<Sequence> active_sequence;
+
+std::optional<Sequence> executing_sequence() {
+    return active_sequence;
+}
+#endif
+
 static constexpr EnumArray<Sequence, GCodeFile, static_cast<int>(Sequence::_cnt)> sequences {
 #if HAS_INDX()
     { Sequence::clean, {
@@ -238,6 +247,9 @@ const GCodeFile &get_sequence(Sequence seq) {
 }
 
 void load_sequence(Sequence seq) {
+#if HAS_INDX()
+    loaded_sequence = seq;
+#endif
     nozzle_cleaner_gcode_loader_instance().load_gcode(get_sequence(seq));
 }
 
@@ -324,6 +336,13 @@ bool execute() {
 
     // this means the gcode was loaded successfully -> ready to execute it
     if (loader_result.has_value()) {
+#if HAS_INDX()
+        const auto previous_sequence = active_sequence;
+        active_sequence = loaded_sequence;
+        ScopeGuard restore_sequence = [&] {
+            active_sequence = previous_sequence;
+        };
+#endif
         GcodeSuite::process_subcommands_now(loader_result.value());
         return true;
     } else { // Here we have an error so we finished unsuccessfully and need to reset the loader for the next use

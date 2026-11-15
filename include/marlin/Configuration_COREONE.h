@@ -492,8 +492,13 @@ static constexpr float EXTRUDER_SERVICE_MOVE_E_FACTOR = static_cast<float>(CALIB
     { 350, 350, 30, 50 }
 
 /// HW limits of feed rate
+#if HAS_INDX() && !defined(_DEBUG)
+#define HWLIMIT_NORMAL_MAX_FEEDRATE \
+    { 500, 500, 35, 100 }
+#else
 #define HWLIMIT_NORMAL_MAX_FEEDRATE \
     { 350, 350, 35, 100 }
+#endif
 #if HAS_INDX()
 #define HWLIMIT_STEALTH_MAX_FEEDRATE \
     { 140, 140, 12, 100 }

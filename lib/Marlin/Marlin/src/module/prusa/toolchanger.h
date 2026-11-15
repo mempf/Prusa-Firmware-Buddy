@@ -397,6 +397,7 @@ private:
         bool levelling_active;
         bool z_return;
         xyz_pos_t tool_offset_diff;
+        bool tune_free_travel = false;
     };
 
     /// Apply post-pickup return moves (XY unpark, Z return, synchronize); adjusts return_position by tool_offset_diff.

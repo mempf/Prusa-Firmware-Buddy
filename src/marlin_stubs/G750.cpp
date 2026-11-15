@@ -8,6 +8,9 @@
 #include <filament.hpp>
 #include <tool_index.hpp>
 #include <option/has_indx.h>
+#if HAS_INDX()
+    #include <nozzle_cleaner.hpp>
+#endif
 
 /** \addtogroup G-Codes
  * @{
@@ -41,7 +44,8 @@ void PrusaGcodeSuite::G750() {
         return;
     }
 
-    MachinePosXYZE target = current_machine_position();
+    const auto start = current_machine_position();
+    MachinePosXYZE target = start;
 
     // Unfold the current tool's offset so the nozzle, not the carriage, lands on the cleaner feature.
     xy_float_t current_nozzle_offset = { 0.0f, 0.0f };
@@ -72,6 +76,12 @@ void PrusaGcodeSuite::G750() {
     if (p.has_option('L')) {
         feedrate = buddy::adjust_feedrate_for_filament(feedrate, FilamentType::for_tool_heuristic(VirtualToolIndex::currently_selected()));
     }
+
+#if HAS_INDX() && PRINTER_IS_PRUSA_COREONE() && !defined(_DEBUG)
+    const auto delta = target.xy() - start.xy();
+    feedrate = nozzle_cleaner::limit_coreone_cleaner_feedrate(feedrate, delta.x, delta.y,
+        target.e == start.e ? nozzle_cleaner::executing_sequence() : std::nullopt);
+#endif
 
     // Use machine coordinates - wastebin is outside of MBL area, applying MBL would do funny stuff.
     line_to_machine_pos(target, feedrate, { .ignore_e_factor = true });

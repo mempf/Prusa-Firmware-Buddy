@@ -84,6 +84,11 @@ void GcodeSuite::G27() {
     };
     if (auto ix = parser.option<size_t>('W', (size_t)0, std::size(where_to_park_list) - 1)) {
         parking_position = mapi::get_parking_position(where_to_park_list[*ix], PhysicalToolIndex::currently_selected());
+#if HAS_INDX()
+        if (where_to_park_list[*ix] == mapi::ParkPosition::tool_park) {
+            args = mapi::ParkArgs::for_toolchange();
+        }
+#endif
     }
 
     if (auto x = parser.option<float>('X')) {

@@ -2,12 +2,14 @@
 
 #include <core/types.h>
 #include <variant>
+#include <optional>
 
 #include <option/has_nozzle_cleaner.h>
 #include <option/has_nozzle_cleaner_lite.h>
 #include <option/has_wastebin.h>
 #include <option/has_wastebin_fill_tracking.h>
 #include <option/has_indx.h>
+#include <option/has_toolchanger.h>
 #include <bsod/bsod.h>
 #include <tool_index.hpp>
 #include <utils/compact_optional.hpp>
@@ -148,6 +150,8 @@ ParkingPosition apply_nozzle_cleaner_offset(const ParkingPosition &position);
 struct ParkArgs {
     static const ParkArgs default_args;
 
+    static ParkArgs for_toolchange();
+
     /// Distance to retract during parking - retraction is done in parallel with the parking moves
     float retract_distance_mm = 0;
 
@@ -161,6 +165,14 @@ struct ParkArgs {
     /// a final Z-only move is done at the end.
     /// !!! Warning - this bypasses the Z move prevention when Z is unhomed
     float z_ramp_slope = 0;
+
+    struct XYFreeTravel {
+        feedRate_t feedrate;
+        CompactOptional<float, NAN> acceleration = {};
+    };
+
+    /// Only the final logical-XY traverse, never retraction, Z ramps, or clearance moves.
+    std::optional<XYFreeTravel> xy_free_travel = {};
 
     /// @brief Gives retract feedrate, handles if stored feedrate is NAN
     /// @return (mm/s) stored feedrate or standard feedrate adjusted for current filament
