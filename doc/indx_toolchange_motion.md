@@ -1,5 +1,9 @@
 # INDX toolchange free travel
 
+The optional [automatic pressure-advance port](./indx_automatic_pressure_advance.md)
+is separate from these motion changes. It is off by default and adds calibration
+extrusions during startup when enabled.
+
 This experimental CORE One INDX release build requests **500 mm/s** for eligible toolchange free
 travel, instead of the usual 300 mm/s parking speed. This is a requested speed,
 not a guaranteed achieved speed or a hardware-validated toolchange-time saving.
@@ -80,7 +84,8 @@ To retain the faster profile, use the 500 mm/s `speed_tc` clamp above,
 `M204 P7000 T10000` before toolchange staging, and `M204 T10000` before
 cleaner exit. Leave the stock heating, extrusion, and cleaner commands in place.
 
-Re-slice a multi-tool job and inspect
+The [OrcaSlicer start template](./indx_orcaslicer_start.gcode) can still be
+used: it retains initial bucket purging. Re-slice a multi-tool job and inspect
 a repeated-use tower change: `G12 S90` should enter the cleaner, the `G750`
 wipes should run there, and `G12 S91` should exit before tower priming.
 Already-sliced jobs will not change. No firmware reflash is required.
