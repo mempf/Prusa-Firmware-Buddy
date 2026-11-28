@@ -1,8 +1,15 @@
 add_library(version OBJECT version.cpp)
 
+set(connect_version "${PROJECT_VERSION_FULL}")
+if(PROJECT_VERSION_SUFFIX MATCHES "^-mempf(\\+|$)")
+  # Connect uses the upstream version to determine file-transfer compatibility.
+  set(connect_version "${PROJECT_VERSION}")
+endif()
+
 target_compile_definitions(
   version
   PRIVATE FW_BUILD_NUMBER=${BUILD_NUMBER}
+          FW_VERSION_CONNECT=${connect_version}
           FW_VERSION_FULL=${PROJECT_VERSION_FULL}
           FW_VERSION=${PROJECT_VERSION}
           FW_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}

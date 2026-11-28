@@ -40,11 +40,17 @@ function(resolve_version_variables)
   endif()
 
   # PROJECT_VERSION_SUFFIX
+  if(PRINTER STREQUAL "COREONE_INDX" AND BOARD_IS_MASTER_BOARD)
+    set(default_full "-mempf+${BUILD_NUMBER}")
+    set(default_short "-mempf")
+  else()
+    set(default_full "+${BUILD_NUMBER}.LOCAL")
+    set(default_short "+${BUILD_NUMBER}")
+  endif()
   if(PROJECT_VERSION_SUFFIX STREQUAL "<auto>")
-    # TODO: set to +<sha>.dirty?.debug?
-    set(PROJECT_VERSION_SUFFIX "+${BUILD_NUMBER}.LOCAL")
+    set(PROJECT_VERSION_SUFFIX "${default_full}")
     set(PROJECT_VERSION_SUFFIX
-        "+${BUILD_NUMBER}.LOCAL"
+        "${default_full}"
         PARENT_SCOPE
         )
   endif()
@@ -52,7 +58,7 @@ function(resolve_version_variables)
   # PROJECT_VERSION_SUFFIX_SHORT
   if(PROJECT_VERSION_SUFFIX_SHORT STREQUAL "<auto>")
     set(PROJECT_VERSION_SUFFIX_SHORT
-        "+${BUILD_NUMBER}"
+        "${default_short}"
         PARENT_SCOPE
         )
   endif()

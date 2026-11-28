@@ -23,6 +23,7 @@ constexpr const uint16_t project_version_minor = FW_VERSION_MINOR;
 constexpr const uint16_t project_version_patch = FW_VERSION_PATCH;
 
 const char project_version_full[] = STR(FW_VERSION_FULL);
+const char project_version_connect[] = STR(FW_VERSION_CONNECT);
 
 const char project_version_suffix[] = STR(FW_VERSION_SUFFIX);
 

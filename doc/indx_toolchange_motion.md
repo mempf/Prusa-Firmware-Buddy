@@ -1,5 +1,12 @@
 # INDX toolchange free travel
 
+The CORE One INDX main firmware uses the `mempf` prerelease tag by default.
+For example, the splash screen and BBF header show `8.0.3-mempf`; Version
+Info, `M115`, and PrusaLink include the build number (`8.0.3-mempf+<build>`).
+Following [hyiger's Connect change](https://github.com/hyiger/Prusa-Firmware-Buddy/commit/28f7e424e8d4a5460d315af5f92d83278c182714),
+Connect printer info and the outgoing `User-Agent-Version`
+header use the upstream numeric version (`8.0.3`) for file-transfer compatibility.
+
 The optional [automatic pressure-advance port](./indx_automatic_pressure_advance.md)
 is separate from these motion changes. It is off by default and adds calibration
 extrusions during startup when enabled.
