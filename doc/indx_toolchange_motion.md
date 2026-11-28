@@ -1,5 +1,15 @@
 # INDX toolchange free travel
 
+Pass both stock `utils/build.py` flags when branding a release. For example,
+`--version-suffix=-mempf.2+17098 --version-suffix-short=-mpf.2` gives the
+splash screen, Version Info, `M115`, and PrusaLink `8.0.3-mempf.2+17098`.
+The home screen and BBF header use `8.0.3-mpf.2`. Use the actual build number
+in the full suffix; the short prerelease must fit in five bytes. Omitting both
+flags leaves the stock local-build naming in place.
+Following [hyiger's Connect change](https://github.com/hyiger/Prusa-Firmware-Buddy/commit/28f7e424e8d4a5460d315af5f92d83278c182714),
+Connect printer info and the outgoing `User-Agent-Version`
+header use the upstream numeric version (`8.0.3`) for file-transfer compatibility.
+
 The optional [automatic pressure-advance port](./indx_automatic_pressure_advance.md)
 is separate from these motion changes. It is off by default and adds calibration
 extrusions during startup when enabled.
