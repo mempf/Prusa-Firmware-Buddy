@@ -24,6 +24,10 @@
 #include <option/xbuddy_extension_variant.h>
 #include <option/has_chamber_filtration_api.h>
 #include <option/has_indx.h>
+#include <option/has_pressure_advance_calibration.h>
+#if HAS_PRESSURE_ADVANCE_CALIBRATION()
+    #include <gui/menu_item/specific/menu_items_pressure_advance_calibration.hpp>
+#endif
 #include <option/has_wastebin_fill_tracking.h>
 #include <option/has_lights_menu.h>
 #include <device/board.h>
@@ -70,6 +74,9 @@ using ScreenMenuTune__ = ScreenMenu<EFooter::On, MI_RETURN,
     MI_LIVE_ADJUST_Z, // position with loadcell
 #endif
     MI_FLOW_FACTOR,
+#if HAS_PRESSURE_ADVANCE_CALIBRATION()
+    MenuItemVirtualSubmenu<N_("Auto PA results"), MI_SELECTED_PA, PhysicalToolIndex::count, PhysicalToolIndex::from_raw>,
+#endif
 #if EXTRUDERS > 1
     MenuItemVirtualSubmenu<N_("Flow Factors"), MI_FLOW_FACTOR, VirtualToolIndex::count, VirtualToolIndex::from_raw>,
 #endif

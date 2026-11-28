@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <variant>
+#include <option/has_pressure_advance_calibration.h>
 
 struct PrintStatusMessageDataCustom {
     /// Should be an immutable string - once it's passed to the subsystem, it cannot be changed
@@ -39,4 +40,18 @@ struct PrintStatusMessageDataToolProgress {
     bool operator==(const PrintStatusMessageDataToolProgress &) const = default;
 };
 
-using PrintStatusMessageData = std::variant<std::monostate, PrintStatusMessageDataCustom, PrintStatusMessageDataProgress, PrintStatusMessageDataAxisProgress, PrintStatusMessageDataToolProgress>;
+#if HAS_PRESSURE_ADVANCE_CALIBRATION()
+struct PrintStatusMessageDataPaTrial {
+    float testing;
+    float best; // Negative until a completed waveform trial is available.
+    uint8_t tool, trial, total;
+    bool operator==(const PrintStatusMessageDataPaTrial &) const = default;
+};
+#endif
+
+using PrintStatusMessageData = std::variant<std::monostate, PrintStatusMessageDataCustom, PrintStatusMessageDataProgress, PrintStatusMessageDataAxisProgress, PrintStatusMessageDataToolProgress
+#if HAS_PRESSURE_ADVANCE_CALIBRATION()
+    ,
+    PrintStatusMessageDataPaTrial
+#endif
+    >;
