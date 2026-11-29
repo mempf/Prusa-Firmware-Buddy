@@ -398,7 +398,9 @@ public:
     }
 
     /// @returns pressure advance [s] to measure the step response with next, nullopt if there is enough of them
-    std::optional<float> next() const;
+    std::optional<float> next(std::optional<float> waveform_leader = std::nullopt) const;
+
+    float largest_tried() const;
 
     void add(float pressure_advance, float lag);
 

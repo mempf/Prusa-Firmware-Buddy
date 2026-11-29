@@ -416,7 +416,15 @@ std::optional<PressureAdvanceSearch::Line> PressureAdvanceSearch::fit() const {
     return line;
 }
 
-std::optional<float> PressureAdvanceSearch::next() const {
+float PressureAdvanceSearch::largest_tried() const {
+    float largest = 0;
+    for (uint8_t i = 0; i < count_; i++) {
+        largest = std::max(largest, points_[i].pressure_advance);
+    }
+    return largest;
+}
+
+std::optional<float> PressureAdvanceSearch::next(std::optional<float> waveform_leader) const {
     if (count_ >= config_.steps) {
         return std::nullopt;
     }
@@ -438,16 +446,17 @@ std::optional<float> PressureAdvanceSearch::next() const {
         return std::clamp(points_[0].lag, min_first_probe, config_.max_pressure_advance);
     }
 
+    // Spend trial six above an unbracketed winner, unless already at the PA ceiling.
+    if (config_.waveform_search && count_ == 5 && waveform_leader && *waveform_leader > 0
+        && *waveform_leader == largest_tried() && *waveform_leader < config_.max_pressure_advance) {
+        return std::min(*waveform_leader * 1.1f, config_.max_pressure_advance);
+    }
+
     if (config_.waveform_search && count_ >= 3 && points_[2].pressure_advance > 0) {
         // Spread the remaining budget around the first timing estimate instead
         // of spending all five trials reproducing the same zero crossing.
         static constexpr std::array<float, max_steps - 3> factors { 0.8f, 0.9f, 0.65f, 0.85f, 0.95f };
         return std::min(points_[2].pressure_advance * factors[count_ - 3], config_.max_pressure_advance);
-    }
-
-    float largest_tried = 0;
-    for (uint8_t i = 0; i < count_; i++) {
-        largest_tried = std::max(largest_tried, points_[i].pressure_advance);
     }
 
     // Then keep measuring where the lag should be zero, to get the neighborhood of the result right
@@ -457,7 +466,7 @@ std::optional<float> PressureAdvanceSearch::next() const {
     }
 
     // Too close together to tell the slope from the noise
-    return std::min(std::max(largest_tried, min_first_probe) * 2, config_.max_pressure_advance);
+    return std::min(std::max(largest_tried(), min_first_probe) * 2, config_.max_pressure_advance);
 }
 
 void PressureAdvanceSearch::add(float pressure_advance, float lag) {

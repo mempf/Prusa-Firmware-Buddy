@@ -446,9 +446,10 @@ namespace {
             tool.to_raw(), request.nozzle_temperature, static_cast<double>(slow_feedrate), static_cast<double>(fast_feedrate),
             pattern.cycles, static_cast<double>(pattern.total_length()), static_cast<double>(cleaner_y));
 
+        float best_k = 0;
         const auto next_pressure_advance = [&]() -> std::optional<float> {
             if (!request.scan) {
-                return search.next();
+                return search.next(winning_stats ? std::optional(best_k) : std::nullopt);
             }
             if (step >= search.step_count()) {
                 return std::nullopt;
@@ -458,7 +459,6 @@ namespace {
             return first + (last - first) * step / (search.step_count() - 1);
         };
 
-        float best_k = 0;
         while (const auto pressure_advance = next_pressure_advance()) {
             status.update<PrintStatusMessage::Type::pressure_advance_calibrating>({
                 .testing = *pressure_advance,
@@ -513,6 +513,9 @@ namespace {
             return std::unexpected(to_failure(result.error()));
         }
         if (waveform_search) {
+            if (best_k == search.largest_tried()) {
+                log_info(PressureAdvanceCalib, "T%u: waveform winner at upper edge; no higher K tested", tool.to_raw());
+            }
             log_info(PressureAdvanceCalib, "T%u: zero-lag PA %.4f; waveform PA %.4f (RMS %.2f%%, lag %+.1f ms)",
                 tool.to_raw(), static_cast<double>(*result), static_cast<double>(best_k), 100.0 * winning_stats->error, 1000.0 * winning_stats->lag_s);
             return std::optional(best_k);

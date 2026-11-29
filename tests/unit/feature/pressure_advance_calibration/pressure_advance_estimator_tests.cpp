@@ -538,6 +538,20 @@ TEST_CASE("Waveform score uses the worse directional RMS in the four early bins"
     CHECK_THAT(*curve.waveform_error(), WithinAbs(0.0929, 0.0001));
 }
 
+TEST_CASE("Trial six only extends an upper-edge waveform winner with room above it", "[pressure_advance_calibration]") {
+    PressureAdvanceSearch search({ .steps = 8, .waveform_search = true });
+    const auto upper = GENERATE(0.0633f, 0.19f, 0.2f);
+    for (const float k : { 0.0f, upper, 0.06f, 0.048f, 0.054f }) {
+        search.add(k, 0.06f - k);
+    }
+    REQUIRE_THAT(*search.next(0.054f), WithinAbs(0.039f, 0.00001));
+    const float expected = upper == 0.2f ? 0.039f : std::min(upper * 1.1f, 0.2f);
+    const float sixth = search.next(upper).value();
+    CHECK_THAT(sixth, WithinAbs(expected, 0.00001));
+    search.add(sixth, 0.06f - sixth);
+    CHECK_THAT(*search.next(sixth), WithinAbs(0.051f, 0.00001));
+}
+
 TEST_CASE("Waveform search prioritizes the 80 and 90 percent probes even with five trials", "[pressure_advance_calibration]") {
     const uint8_t steps = GENERATE(5, 8);
     PressureAdvanceSearch search({ .steps = steps, .waveform_search = true });

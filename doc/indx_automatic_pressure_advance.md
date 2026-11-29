@@ -222,7 +222,10 @@ The first three adaptive trials still estimate timing; for a positive third
 probe the remaining default trials sample 80%, 90%, 65%, 85% and 95% of
 that probe (bounded by the PA ceiling). These are probe locations, not a
 correction applied to the answer. `N5` stops after the 80% and 90% probes;
-`N6` also includes the lower 65% probe. `B`/`H` are
+On trial 6, if the highest K tested so far leads on waveform score, the search
+tries 10% above that K instead of the 65% probe, capped at the PA ceiling.
+If the leader is already at the ceiling, the normal probe is retained. The log
+flags a final winner with no higher tested neighbor. `B`/`H` are
 diagnostic-only and explicit `P`/`Q` scans retain their old fitted result.
 Use `M573 R` after `M572` to print with the new automatic result; a later
 `M900 K` or `M572 S` overrides it. This score measures force, not deposited
