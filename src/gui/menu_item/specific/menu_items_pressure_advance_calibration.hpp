@@ -3,6 +3,7 @@
 
 #include "WindowMenuItems.hpp"
 #include <WindowMenuInfo.hpp>
+#include <gui/menu_item/menu_item_virtual_submenu.hpp>
 #include <tool_index.hpp>
 
 /// Turns the calibration of the pressure advance before a print on and off
@@ -21,3 +22,5 @@ private:
     PhysicalToolIndex tool_;
     StringViewUtf8Parameters<4> label_params_;
 };
+
+using MI_AUTO_PA_RESULTS = MenuItemVirtualSubmenu<N_("Auto PA results"), MI_SELECTED_PA, PhysicalToolIndex::count, PhysicalToolIndex::from_raw>;

@@ -2,6 +2,7 @@
 #include <feature/wastebin_watcher/wastebin_watcher.hpp>
 
 #include <algorithm>
+#include <cmath>
 
 #include <odometer.hpp>
 #include <config_store/store_instance.hpp>
@@ -23,6 +24,21 @@
 WastebinWatcher &WastebinWatcher::instance() {
     static WastebinWatcher watcher;
     return watcher;
+}
+
+void WastebinWatcher::account_extruded_filament(float length) {
+    if (!std::isfinite(length) || length <= 0) {
+        return;
+    }
+    constexpr float mm_per_pellet = 10;
+    const uint32_t fill = fill_level();
+    const uint32_t cap = capacity();
+    // Leave the full-bin transition to an ejected pellet, where prompting is safe.
+    if (cap > 0 && fill < cap - 1) {
+        const auto room = cap - 1 - fill;
+        const auto pellets = std::min(std::ceil(length / mm_per_pellet), static_cast<float>(room));
+        Odometer_s::instance().add_nozzle_cleaner_pellets(static_cast<uint32_t>(pellets));
+    }
 }
 
 void WastebinWatcher::account_ejected_pellet() {

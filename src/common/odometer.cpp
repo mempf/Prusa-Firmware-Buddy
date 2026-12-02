@@ -136,7 +136,11 @@ uint32_t Odometer_s::get_mmu_changes() {
 
 #if HAS_WASTEBIN_FILL_TRACKING()
 void Odometer_s::add_nozzle_cleaner_pellet() {
-    nozzle_cleaner_pellets++;
+    add_nozzle_cleaner_pellets(1);
+}
+
+void Odometer_s::add_nozzle_cleaner_pellets(uint32_t count) {
+    nozzle_cleaner_pellets += count;
 }
 
 uint32_t Odometer_s::get_nozzle_cleaner_pellets() {

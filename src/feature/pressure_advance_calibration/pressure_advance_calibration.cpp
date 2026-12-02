@@ -2,6 +2,7 @@
 #include "pressure_advance_calibration.hpp"
 
 #include "pressure_advance_estimator.hpp"
+#include "waveform_cache.hpp"
 
 #include <algorithm>
 #include <array>
@@ -17,6 +18,7 @@
 #include <Marlin/src/module/temperature.h>
 #include <config_store/store_instance.hpp>
 #include <feature/pressure_advance/pressure_advance_config.hpp>
+#include <feature/tool_offset_calibration/tool_offset_calibration.hpp>
 #include <feature/print_status_message/print_status_message_guard.hpp>
 #include <feature/prusa/e-stall_detector.h>
 #include <freertos/mutex.hpp>
@@ -34,6 +36,10 @@
 #include <utils/string_builder.hpp>
 
 #include <option/has_pressure_advance_calibration.h>
+#include <option/has_wastebin_fill_tracking.h>
+#if HAS_WASTEBIN_FILL_TRACKING()
+    #include <feature/wastebin_watcher/wastebin_watcher.hpp>
+#endif
 
 static_assert(HAS_PRESSURE_ADVANCE_CALIBRATION());
 
@@ -53,16 +59,6 @@ METRIC_DEF(metric_sample, "pa_calib_sample", METRIC_VALUE_CUSTOM, 0, METRIC_DISA
 namespace pressure_advance_calibration {
 
 namespace {
-
-    /// [mm/s of filament] Slower than this the force changes too little, faster than this the nozzle might not keep up
-    constexpr float min_feedrate = 1.0f;
-    constexpr float max_feedrate = 8.0f;
-
-    constexpr float default_slow_feedrate_ratio = 0.1f;
-
-    /// The two feedrates have to stay far enough apart for the force to tell them from each other
-    constexpr float max_slow_feedrate_ratio = 0.6f;
-    constexpr float min_slow_feedrate = 0.2f;
 
     constexpr uint8_t min_cycles = 2;
     constexpr uint8_t max_cycles = 8;
@@ -84,6 +80,8 @@ namespace {
 
     /// [mm of filament] Pushed through before the measurement, to get rid of what has oozed out
     constexpr float prime_length = 5.0f;
+    // Estimated group delay of the INDX head's ADS131M02 digital filter.
+    constexpr float load_cell_delay = 0.0017f;
 
     /// [g] The force has to change at least this much between the two feedrates
     constexpr float min_force_step = 10.0f;
@@ -104,6 +102,30 @@ namespace {
     std::array<std::optional<Request>, PhysicalToolIndex::count> requests;
     freertos::Mutex results_mutex;
     std::array<std::optional<SelectedResult>, PhysicalToolIndex::count> results;
+    // Marlin idle callbacks may detect a spool change during a measurement or planner synchronization.
+    std::array<uint32_t, PhysicalToolIndex::count> filament_generation {};
+
+    WaveformConditions conditions_for(const Request &request) {
+        return WaveformConditions::from_request(request.nozzle_temperature, request.feedrate, request.slow_feedrate, pressure_advance::get_axis_e_config().smooth_time);
+    }
+
+    SelectedResult selected_from(const WaveformCacheEntry &entry) {
+        return { entry.pa, SelectedResult::WaveformStats { entry.error, entry.lag_s } };
+    }
+
+    void clear_selection(PhysicalToolIndex tool) {
+        LockGuard lock(results_mutex);
+        results[tool.to_raw()].reset();
+    }
+
+    void begin_measurement(PhysicalToolIndex tool, const Request &request) {
+        if (request.diagnostic_sequence == DiagnosticSequence::none) {
+            clear_selection(tool);
+            if (!request.scan) {
+                config_store().waveform_pa.set_to_default(tool.to_raw());
+            }
+        }
+    }
 
     /// Hands the samples over from where the load cell is read to the marlin task
     class SampleQueue {
@@ -276,6 +298,7 @@ namespace {
             .e_start = e_start,
             .pressure_advance = pressure_advance,
             .min_force_step = min_force_step,
+            .force_delay = load_cell_delay,
             .curve = collect_curve ? &response_curve : nullptr,
         });
         const auto analyze_sample = [&](const Sample &sample) {
@@ -374,13 +397,13 @@ namespace {
     }
 
     /// Calibrates the pressure advance of the picked tool with its nozzle at the purge position
-    std::expected<std::optional<float>, Failure> calibrate(PhysicalToolIndex tool, const Request &request, PrintStatusMessageGuard &status, std::optional<SelectedResult::WaveformStats> &winning_stats) {
+    std::expected<std::optional<float>, Failure> calibrate(PhysicalToolIndex tool, const Request &request, const WaveformConditions &conditions, PrintStatusMessageGuard &status, std::optional<SelectedResult::WaveformStats> &winning_stats) {
         if (PhysicalToolIndex::currently_selected_opt() != tool) {
             return std::unexpected(Failure::not_ready);
         }
 
-        const float fast_feedrate = std::clamp(request.feedrate, min_feedrate, max_feedrate);
-        const float slow_feedrate = std::clamp(request.slow_feedrate.value_or(fast_feedrate * default_slow_feedrate_ratio), min_slow_feedrate, fast_feedrate * max_slow_feedrate_ratio);
+        const float fast_feedrate = conditions.fast_feedrate;
+        const float slow_feedrate = conditions.slow_feedrate;
         const float cleaner_y = std::clamp(request.cleaner_y.value_or(default_cleaner_y), Request::min_cleaner_y + wiggle / 2, Request::max_cleaner_y - wiggle / 2);
         const bool waveform_search = !request.scan && request.diagnostic_sequence == DiagnosticSequence::none;
         PressureAdvanceSearch search({
@@ -403,6 +426,14 @@ namespace {
 
         // The pattern would look like a clogged nozzle clearing itself over and over
         BlockEStallDetection estall_blocker;
+
+#if HAS_WASTEBIN_FILL_TRACKING()
+        const float e_before = planner.get_axis_position_mm(E_AXIS);
+        // Runs after the motion guard, so failed trials only count the extrusion that actually moved.
+        ScopeGuard account_filament = [&] {
+            WastebinWatcher::instance().account_extruded_filament(planner.get_axis_position_mm(E_AXIS) - e_before);
+        };
+#endif
 
         const pressure_advance::Config original_config = pressure_advance::get_axis_e_config();
         ScopeGuard restore_config = [&] {
@@ -438,13 +469,14 @@ namespace {
             .slow_feedrate = slow_feedrate,
             .fast_feedrate = fast_feedrate,
             .acceleration = e_acceleration(slow_feedrate),
-            .smooth_time = original_config.smooth_time,
+            .smooth_time = conditions.smooth_time,
             .cycles = std::clamp(request.cycles, min_cycles, max_cycles),
         };
         const Pattern pattern = plan_pattern(pattern_params);
         log_info(PressureAdvanceCalib, "T%u: %i C, %.2f/%.2f mm/s, %u cycles, %.1f mm of filament per step, at Y%.1f of the cleaner; settle 170/300 ms fast/slow",
             tool.to_raw(), request.nozzle_temperature, static_cast<double>(slow_feedrate), static_cast<double>(fast_feedrate),
             pattern.cycles, static_cast<double>(pattern.total_length()), static_cast<double>(cleaner_y));
+        log_info(PressureAdvanceCalib, "T%u: load-cell delay correction %.1f ms", tool.to_raw(), 1000.0 * static_cast<double>(load_cell_delay));
 
         float best_k = 0;
         const auto next_pressure_advance = [&]() -> std::optional<float> {
@@ -475,25 +507,28 @@ namespace {
                 static_cast<double>(*pressure_advance), static_cast<double>(pattern_params.slow_feedrate), static_cast<double>(pattern_params.fast_feedrate),
                 static_cast<double>(pattern_params.acceleration), static_cast<double>(pattern_params.smooth_time), pattern_params.cycles);
 
-            const auto response = measure_step_response(pattern, *pressure_advance, original_config.smooth_time, origin.y,
+            const auto response = measure_step_response(pattern, *pressure_advance, conditions.smooth_time, origin.y,
                 waveform_search || request.log_response_curves, request.log_response_curves);
             if (!response) {
                 return std::unexpected(response.error());
             }
-            search.add(*pressure_advance, response->lag);
+            std::optional<float> error;
             if (waveform_search) {
-                const auto error = response_curve.waveform_error();
+                error = response_curve.waveform_error();
                 if (!error || !std::isfinite(*error)) {
                     log_error(PressureAdvanceCalib, "K=%.4f: incomplete waveform score", static_cast<double>(*pressure_advance));
                     return std::unexpected(Failure::samples_lost);
                 }
                 log_info(PressureAdvanceCalib, "K=%.4f: worst-edge RMS %.2f%% (+10..40 ms)",
                     static_cast<double>(*pressure_advance), 100.0 * *error);
+                metric_record_custom(&metric_step_response, " k=%.4f,err=%.4f",
+                    static_cast<double>(*pressure_advance), static_cast<double>(*error));
                 if (!winning_stats || *error < winning_stats->error) {
                     winning_stats = SelectedResult::WaveformStats { .error = *error, .lag_s = response->lag };
                     best_k = *pressure_advance;
                 }
             }
+            search.add(*pressure_advance, response->lag, error);
             step++;
         }
 
@@ -523,20 +558,20 @@ namespace {
         return std::optional(*result);
     }
 
-    std::expected<std::optional<float>, Failure> calibrate_and_store(PhysicalToolIndex tool, const Request &request) {
+    std::expected<std::optional<float>, Failure> measure_and_report(PhysicalToolIndex tool, const Request &request, const WaveformConditions &conditions, std::optional<SelectedResult::WaveformStats> &winning_stats) {
         PrintStatusMessageGuard status;
 
-        std::optional<SelectedResult::WaveformStats> winning_stats;
-        const auto result = calibrate(tool, request, status, winning_stats);
-        if (request.diagnostic_sequence == DiagnosticSequence::none) {
-            LockGuard lock(results_mutex);
-            results[tool.to_raw()] = result && *result ? std::optional(SelectedResult { **result, winning_stats }) : std::nullopt;
+        const auto generation = filament_generation[tool.to_raw()];
+        auto result = calibrate(tool, request, conditions, status, winning_stats);
+        if (generation != filament_generation[tool.to_raw()]) {
+            result = std::unexpected(Failure::aborted);
         }
 
         if (result && !result->has_value()) {
             status.update<PrintStatusMessage::Type::none>({});
             return result;
         }
+
         if (result) {
             log_info(PressureAdvanceCalib, "T%u: pressure advance %.4f", tool.to_raw(), static_cast<double>(**result));
             metric_record_custom(&metric_result, ",tool=%u k=%.4f", tool.to_raw(), static_cast<double>(**result));
@@ -558,6 +593,14 @@ namespace {
             idle(true);
         }
         return result;
+    }
+
+    void store_selection(PhysicalToolIndex tool, const WaveformConditions &conditions, float pa, std::optional<SelectedResult::WaveformStats> stats) {
+        LockGuard lock(results_mutex);
+        if (stats) {
+            config_store().waveform_pa.set(tool.to_raw(), { conditions, pa, stats->error, stats->lag_s });
+        }
+        results[tool.to_raw()] = SelectedResult { pa, stats };
     }
 
 } // namespace
@@ -593,20 +636,47 @@ bool is_enabled() {
 }
 
 void request(PhysicalToolIndex tool, const Request &request) {
+    if (request.diagnostic_sequence == DiagnosticSequence::none) {
+        clear_selection(tool);
+    }
     requests[tool.to_raw()] = request;
+    // Keep comparisons possible with existing sliced jobs, including any explicit C setting.
+    requests[tool.to_raw()]->cycles = startup_cycles;
 }
 
 void run_requested(PhysicalToolIndex tool) {
     const auto request = std::exchange(requests[tool.to_raw()], std::nullopt);
-    if (request && is_enabled()) {
-        // A failure is not worth stopping the print for, it carries on with the pressure advance of the slicer
-        (void)calibrate_and_store(tool, *request);
+    if (!request || !is_enabled()) {
+        return;
+    }
+    const auto conditions = conditions_for(*request);
+    if (!request->scan && !request->log_response_curves && request->diagnostic_sequence == DiagnosticSequence::none
+        && PhysicalToolIndex::currently_selected_opt() == tool && !planner.draining()) {
+        const auto cached = config_store().waveform_pa.get(tool.to_raw());
+        if (cached.matches(conditions, Request::max_pressure_advance)) {
+            LockGuard lock(results_mutex);
+            results[tool.to_raw()] = selected_from(cached);
+            log_info(PressureAdvanceCalib, "T%u: reusing waveform PA %.4f", tool.to_raw(), static_cast<double>(cached.pa));
+            return;
+        }
+    }
+    begin_measurement(tool, *request);
+    const auto generation = filament_generation[tool.to_raw()];
+    std::optional<SelectedResult::WaveformStats> stats;
+    const auto result = measure_and_report(tool, *request, conditions, stats);
+    if (result && *result && generation == filament_generation[tool.to_raw()] && !planner.draining()) {
+        store_selection(tool, conditions, **result, stats);
     }
 }
 
-std::expected<std::optional<float>, Failure> run_now(const Request &request) {
+std::expected<std::optional<float>, Failure> run_now(const Request &request, bool cool_before_exit) {
     const auto tool = PhysicalToolIndex::currently_selected_opt();
-    if (!tool || !axes_home_level.is_homed(X_AXIS, AxisHomeLevel::imprecise) || !axes_home_level.is_homed(Y_AXIS, AxisHomeLevel::imprecise)) {
+    if (!tool) {
+        return std::unexpected(Failure::not_ready);
+    }
+    begin_measurement(*tool, request);
+    const auto generation = filament_generation[tool->to_raw()];
+    if (!axes_home_level.is_homed(X_AXIS, AxisHomeLevel::imprecise) || !axes_home_level.is_homed(Y_AXIS, AxisHomeLevel::imprecise)) {
         return std::unexpected(Failure::not_ready);
     }
 
@@ -623,25 +693,57 @@ std::expected<std::optional<float>, Failure> run_now(const Request &request) {
         return std::unexpected(Failure::aborted);
     }
 
-    const auto result = calibrate_and_store(*tool, request);
+    const auto conditions = conditions_for(request);
+    std::optional<SelectedResult::WaveformStats> stats;
+    const auto result = measure_and_report(*tool, request, conditions, stats);
 
     // Gets rid of the blob, retracts and wipes the nozzle
     if (!nozzle_cleaner::load_and_execute(nozzle_cleaner::Sequence::purge_clean)) {
         return std::unexpected(Failure::aborted);
     }
+    if (cool_before_exit && result) {
+        planner.synchronize(); // Finish the wipe before cooling inside the cleaner.
+        if (planner.draining()) {
+            return std::unexpected(Failure::aborted);
+        }
+        const auto target = tool_offset_calibration::z_probing_temperature(*tool);
+        thermalManager.setTargetHotend(target, *tool);
+        const auto saved_speed = thermalManager.get_print_fan_speed();
+        ScopeGuard restore_fan([&] { thermalManager.set_print_fan_speed(saved_speed); });
+        thermalManager.set_print_fan_speed(255);
+        if (!thermalManager.wait_for_hotend(*tool, { .no_wait_for_cooling = false })
+            || planner.draining() || hotend.nozzle_target_temp() != target || !hotend.is_nozzle_temp_reached()) {
+            log_warning(PressureAdvanceCalib, "T%u: cooldown to %d C interrupted", tool->to_raw(), target);
+            if (!planner.draining()) {
+                mapi::park(mapi::get_parking_position(mapi::ParkPosition::nozzle_cleaner_exit));
+            }
+            return std::unexpected(Failure::aborted);
+        }
+    }
     mapi::park(mapi::get_parking_position(mapi::ParkPosition::nozzle_cleaner_exit));
 
+    if (generation != filament_generation[tool->to_raw()] || planner.draining()) {
+        return std::unexpected(Failure::aborted);
+    }
+    if (result && *result) {
+        store_selection(*tool, conditions, **result, stats);
+    }
     return result;
 }
 
 std::optional<float> result(PhysicalToolIndex tool) {
-    const auto selected = selected_result(tool);
+    LockGuard lock(results_mutex);
+    const auto &selected = results[tool.to_raw()];
     return selected ? std::optional(selected->pa) : std::nullopt;
 }
 
 std::optional<SelectedResult> selected_result(PhysicalToolIndex tool) {
     LockGuard lock(results_mutex);
-    return results[tool.to_raw()];
+    if (const auto &selected = results[tool.to_raw()]) {
+        return selected;
+    }
+    const auto entry = config_store().waveform_pa.get(tool.to_raw());
+    return entry.valid(Request::max_pressure_advance) ? std::optional(selected_from(entry)) : std::nullopt;
 }
 
 bool apply() {
@@ -649,18 +751,25 @@ bool apply() {
     if (!tool || !is_enabled()) {
         return false;
     }
-    const auto pressure_advance = result(*tool);
-    if (!pressure_advance) {
+    // Marlin is the only writer. Don't consult the unqualified GUI fallback here.
+    const auto selected = results[tool->to_raw()];
+    if (!selected) {
         return false;
     }
 
     pressure_advance::Config config = pressure_advance::get_axis_e_config();
-    if (config.pressure_advance != *pressure_advance) {
-        config.pressure_advance = *pressure_advance;
+    // M572 can change W after G427. A waveform selected under another smoothing time is not applicable.
+    if (selected->waveform && config_store().waveform_pa.get(tool->to_raw()).conditions.smooth_time != config.smooth_time) {
+        return false;
+    }
+    if (config.pressure_advance != selected->pa) {
+        const auto generation = filament_generation[tool->to_raw()];
+        config.pressure_advance = selected->pa;
         planner.synchronize();
-        if (!planner.draining()) {
-            pressure_advance::set_axis_e_config(config);
+        if (planner.draining() || generation != filament_generation[tool->to_raw()]) {
+            return false;
         }
+        pressure_advance::set_axis_e_config(config);
     }
     return true;
 }
@@ -669,6 +778,13 @@ void reset() {
     requests.fill(std::nullopt);
     LockGuard lock(results_mutex);
     results.fill(std::nullopt);
+}
+
+void invalidate_tool(PhysicalToolIndex tool) {
+    ++filament_generation[tool.to_raw()];
+    LockGuard lock(results_mutex);
+    results[tool.to_raw()].reset();
+    config_store().waveform_pa.set_to_default(tool.to_raw());
 }
 
 void process_sample(uint32_t time_us, float force, float e_position) {

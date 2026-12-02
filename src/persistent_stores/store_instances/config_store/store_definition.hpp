@@ -71,6 +71,9 @@
 #include <option/has_side_fsensor_invertible.h>
 #include <option/has_nozzle_cleaner_lite.h>
 #include <option/has_pressure_advance_calibration.h>
+#if HAS_PRESSURE_ADVANCE_CALIBRATION()
+    #include <feature/pressure_advance_calibration/waveform_cache.hpp>
+#endif
 #include <option/has_extra_experimental_settings.h>
 #include <common/extended_printer_type.hpp>
 #include <guiconfig/guiconfig.h>
@@ -815,6 +818,9 @@ struct CurrentStore
 #if HAS_PRESSURE_ADVANCE_CALIBRATION()
     /// Whether the pressure advance gets calibrated when a print asks for it, and the result used
     StoreItem<bool, false, ItemFlag::features, journal::hash("Pressure Advance Calibration")> pressure_advance_calibration;
+    using WaveformCacheEntry = ::pressure_advance_calibration::WaveformCacheEntry;
+    // Results measured without ADC delay compensation are not compatible.
+    StoreItemArray<WaveformCacheEntry, WaveformCacheEntry {}, ItemFlag::printer_state, journal::hash("PA waveform per tool v2"), 16, PhysicalToolIndex::count> waveform_pa;
 #endif
 
     StoreItem<bool, false, ItemFlag::features, journal::hash("Stealth mode")> stealth_mode;

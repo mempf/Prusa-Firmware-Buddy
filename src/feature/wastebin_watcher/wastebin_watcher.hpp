@@ -28,6 +28,9 @@ public:
     /// fills mid-print, either pauses to have it emptied or just warns, per the auto-pause setting.
     void account_ejected_pellet();
 
+    /// [Marlin thread only] Count loose extrusion in mm of filament without triggering a pause.
+    void account_extruded_filament(float length);
+
     /// [Marlin thread only] Park clear of the cleaner, block the gcode stream until the user
     /// confirms the bin is empty, then (mid-print) reheat over the cleaner and return.
     /// \p full also offers Ignore on the prompt (stop checking the bin for the rest of this print).

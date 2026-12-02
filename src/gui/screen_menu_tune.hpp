@@ -75,7 +75,7 @@ using ScreenMenuTune__ = ScreenMenu<EFooter::On, MI_RETURN,
 #endif
     MI_FLOW_FACTOR,
 #if HAS_PRESSURE_ADVANCE_CALIBRATION()
-    MenuItemVirtualSubmenu<N_("Auto PA results"), MI_SELECTED_PA, PhysicalToolIndex::count, PhysicalToolIndex::from_raw>,
+    MI_AUTO_PA_RESULTS,
 #endif
 #if EXTRUDERS > 1
     MenuItemVirtualSubmenu<N_("Flow Factors"), MI_FLOW_FACTOR, VirtualToolIndex::count, VirtualToolIndex::from_raw>,

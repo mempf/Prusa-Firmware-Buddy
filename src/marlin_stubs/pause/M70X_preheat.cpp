@@ -18,6 +18,11 @@
 #include <feature/gcode_exception/gcode_exception.hpp>
 #include <feature/compatibility_checks/filament_compatibility.hpp>
 
+#include <option/has_pressure_advance_calibration.h>
+#if HAS_PRESSURE_ADVANCE_CALIBRATION()
+    #include <feature/pressure_advance_calibration/pressure_advance_calibration.hpp>
+#endif
+
 #if HAS_CHAMBER_API()
     #include <feature/chamber/chamber.hpp>
 #endif
@@ -403,6 +408,11 @@ void filament_gcodes::M1700_preheat(const M1700Args &args) {
 
     if (args.save && response != Response::Cooldown) {
         for (const VirtualToolIndex tool : iterator) {
+#if HAS_PRESSURE_ADVANCE_CALIBRATION()
+            if (filament != FilamentType::for_tool(tool)) {
+                pressure_advance_calibration::invalidate_tool(tool.to_physical());
+            }
+#endif
             config_store().set_filament_type(tool, filament);
         }
     }

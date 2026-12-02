@@ -402,7 +402,7 @@ public:
 
     float largest_tried() const;
 
-    void add(float pressure_advance, float lag);
+    void add(float pressure_advance, float lag, std::optional<float> waveform_error = std::nullopt);
 
     /// @returns the pressure advance [s] the lag is zero with
     std::expected<float, SearchError> result() const;
@@ -426,6 +426,7 @@ private:
     struct Point {
         float pressure_advance;
         float lag;
+        std::optional<float> waveform_error;
     };
 
     Config config_;

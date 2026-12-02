@@ -456,6 +456,30 @@ std::optional<float> PressureAdvanceSearch::next(std::optional<float> waveform_l
         // Spread the remaining budget around the first timing estimate instead
         // of spending all five trials reproducing the same zero crossing.
         static constexpr std::array<float, max_steps - 3> factors { 0.8f, 0.9f, 0.65f, 0.85f, 0.95f };
+        if (count_ == 5 && waveform_leader && *waveform_leader > 0) {
+            const float leader = *waveform_leader;
+            const Point *lower = nullptr, *upper = nullptr;
+            for (size_t i = 0; i < count_; ++i) {
+                const auto &p = points_[i];
+                if (p.pressure_advance > 0 && p.pressure_advance < leader && (!lower || p.pressure_advance > lower->pressure_advance)) {
+                    lower = &p;
+                }
+                if (p.pressure_advance > leader && (!upper || p.pressure_advance < upper->pressure_advance)) {
+                    upper = &p;
+                }
+            }
+            // Only refine a bracketed winner. Keep the low probe when the bracket is open.
+            if (lower && upper && lower->waveform_error && upper->waveform_error) {
+                float bound = *lower->waveform_error <= *upper->waveform_error ? lower->pressure_advance : upper->pressure_advance;
+                for (uint8_t i = count_ + 1; i < config_.steps; ++i) {
+                    const float scheduled = points_[2].pressure_advance * factors[i - 3];
+                    if ((bound < scheduled && scheduled < leader) || (leader < scheduled && scheduled < bound)) {
+                        bound = scheduled;
+                    }
+                }
+                return (leader + bound) * 0.5f;
+            }
+        }
         return std::min(points_[2].pressure_advance * factors[count_ - 3], config_.max_pressure_advance);
     }
 
@@ -469,9 +493,9 @@ std::optional<float> PressureAdvanceSearch::next(std::optional<float> waveform_l
     return std::min(std::max(largest_tried(), min_first_probe) * 2, config_.max_pressure_advance);
 }
 
-void PressureAdvanceSearch::add(float pressure_advance, float lag) {
+void PressureAdvanceSearch::add(float pressure_advance, float lag, std::optional<float> waveform_error) {
     if (count_ < points_.size()) {
-        points_[count_++] = { .pressure_advance = pressure_advance, .lag = lag };
+        points_[count_++] = { .pressure_advance = pressure_advance, .lag = lag, .waveform_error = waveform_error };
     }
 }
 

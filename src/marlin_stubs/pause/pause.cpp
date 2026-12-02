@@ -66,6 +66,11 @@ static_assert(HAS_PAUSE());
 #include <option/has_wastebin.h>
 #include <option/has_side_fsensor.h>
 
+#include <option/has_pressure_advance_calibration.h>
+#if HAS_PRESSURE_ADVANCE_CALIBRATION()
+    #include <feature/pressure_advance_calibration/pressure_advance_calibration.hpp>
+#endif
+
 #include <option/has_toolchanger.h>
 #if HAS_TOOLCHANGER()
     #include <Marlin/src/module/prusa/toolchanger.h>
@@ -431,6 +436,14 @@ void Pause::mark_filament_as_loaded() {
 
 void Pause::start_process([[maybe_unused]] Response response) {
     setup_progress_mapper();
+
+#if HAS_PRESSURE_ADVANCE_CALIBRATION()
+    // A replacement spool can have exactly the same material identifier. Invalidate
+    // when the operation starts, not just on completion (it may be interrupted).
+    if (load_type != LoadType::load_purge) {
+        pressure_advance_calibration::invalidate_tool(settings.physical_tool());
+    }
+#endif
 
     switch (load_type) {
 
@@ -1009,6 +1022,10 @@ void Pause::eject_process([[maybe_unused]] Response response) {
     }
 
     setPhase(is_unstoppable() ? PhasesLoadUnload::Ejecting_unstoppable : PhasesLoadUnload::Ejecting_stoppable);
+#if HAS_PRESSURE_ADVANCE_CALIBRATION()
+    // A purge-only operation can still turn into an actual eject on Retry.
+    pressure_advance_calibration::invalidate_tool(settings.physical_tool());
+#endif
     unload_filament();
 
     switch (load_type) {

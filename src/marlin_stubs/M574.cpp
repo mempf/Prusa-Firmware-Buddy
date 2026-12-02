@@ -2,10 +2,88 @@
 #include "PrusaGcodeSuite.hpp"
 
 #include <feature/pressure_advance_calibration/pressure_advance_calibration.hpp>
+#include <config_store/store_instance.hpp>
+#include <marlin_server.hpp>
+#include <marlin_vars.hpp>
+#include <module/tool_change.h>
+#include <tool/hotend/hotend.hpp>
+#include <mapi/calibration_preamble.hpp>
 #include <utils/string_builder.hpp>
 #include <utils/variant_utils.hpp>
 
 #include <limits>
+
+namespace {
+
+bool run_selected_tools(uint16_t mask) {
+    using pressure_advance_calibration::Request;
+    if (marlin_vars().print_state.get() != marlin_server::State::Idle) {
+        SERIAL_ERROR_MSG("M574 A: printer must be idle");
+        return false;
+    }
+
+    const auto temperature_for = [](PhysicalToolIndex tool) -> std::optional<int16_t> {
+        const auto slot = stdext::get_optional<VirtualToolIndex>(tool.currently_selected_virtual_tool());
+        if (!tool.is_enabled() || !slot) {
+            return std::nullopt;
+        }
+        const auto filament = config_store().get_filament_type(*slot);
+        const auto temperature = filament.parameters().nozzle_temperature;
+        if (filament == FilamentType::none || temperature < EXTRUDE_MINTEMP || temperature > Hotend::for_tool(tool).config().max_nozzle_temp) {
+            return std::nullopt;
+        }
+        return temperature;
+    };
+
+    // Validate the entire selection before heating or moving.
+    for (auto tool : PhysicalToolIndex::all()) {
+        if ((mask & (1u << tool.to_raw())) && !temperature_for(tool)) {
+            SERIAL_ERROR_MSG("M574 A: tool unavailable or no valid loaded filament preset");
+            return false;
+        }
+    }
+
+    const auto original = PhysicalToolIndex::currently_selected();
+    marlin_server::FSM_Holder progress(PhaseWait::print_status_message);
+    const mapi::CalibrationPreamble preamble {
+        .tool_policy = mapi::CalibrationPreamble::ToolPolicy::keep_as_is,
+        .on_step = [](auto) {},
+    };
+    if (!preamble.run()) {
+        SERIAL_ERROR_MSG("M574 A: clearance or homing failed");
+        return false;
+    }
+    for (auto tool : PhysicalToolIndex::all()) {
+        if (!(mask & (1u << tool.to_raw()))) {
+            continue;
+        }
+        const auto temperature = temperature_for(tool);
+        if (!temperature || !tool_change(tool, tool_return_t::no_return)
+            || PhysicalToolIndex::currently_selected_opt() != tool) {
+            SERIAL_ERROR_MSG("M574 A: tool not ready, stopping");
+            return false;
+        }
+        mask &= ~(1u << tool.to_raw());
+        const Request request {
+            .nozzle_temperature = *temperature,
+            .feedrate = 8.0f,
+            .cycles = pressure_advance_calibration::startup_cycles,
+        };
+        const auto result = pressure_advance_calibration::run_now(request, /*cool_before_exit=*/mask != 0);
+        if (!result) {
+            SERIAL_ERROR_START();
+            SERIAL_ECHOLN(pressure_advance_calibration::to_string(result.error()));
+            return false;
+        }
+    }
+    if (!tool_change(stdext::to_variant(original), tool_return_t::no_return)) {
+        SERIAL_ERROR_MSG("M574 A: could not restore original tool");
+        return false;
+    }
+    return true;
+}
+
+} // namespace
 
 /** \addtogroup G-Codes
  * @{
@@ -31,16 +109,21 @@
  *#### Usage
  *
  *    M574 [ S | T | F | V | L | C | N | Y | D | B | H | P | Q | I ]
+ *    M574 A<mask>
+ *    M574 R<mask>
  *
  *#### Parameters
  *
+ * - `A` - Idle manual batch: bit mask of physical tools, used alone. Always measures.
+ * - `R` - Idle reset: clear saved results for the selected loaded tools (same mask as `A`, used alone).
  * - `S` - Tool to calibrate (defaults to the picked tool)
  * - `T` - Nozzle temperature to calibrate at [°C]. Required.
  * - `F` - Filament feedrate of the fastest flow of the print [mm/s]. Required.
  *         Limited to 1-8 mm/s. Unlike in a move, this is not mm/min.
  * - `V` - Accepted and ignored. Slicers send it and what it stands for has not been published.
  * - `L` - Slow filament feedrate [mm/s] (defaults to one tenth of fast, minimum 0.2)
- * - `C` - How many times the extrusion goes fast with each pressure advance tried (2-8, defaults to 8)
+ * - `C` - Cycles per pressure advance tried in immediate mode (2-8, defaults to 8).
+ *         Queued startup and menu calibrations use six cycles.
  * - `N` - How many pressure advance values are tried (3-8, defaults to 8)
  * - `Y` - Where on the lane of the nozzle cleaner to measure, as the Y of a G750 move (76-93, defaults to 77).
  *         The purge position is at 87.
@@ -65,6 +148,42 @@
 void PrusaGcodeSuite::M574() {
     GCodeParser2 p;
     if (!p.parse_marlin_command()) {
+        return;
+    }
+
+    if (p.has_option('A') || p.has_option('R')) {
+        const char mode = p.has_option('A') ? 'A' : 'R';
+        static_assert(PhysicalToolIndex::count <= 16);
+        const auto mask = p.option<uint16_t>(mode, uint16_t { 1 }, uint16_t { (1u << PhysicalToolIndex::count) - 1 });
+        if (!mask) {
+            SERIAL_ERROR_MSG("M574: invalid tool mask");
+            return;
+        }
+        for (char option = 'A'; option <= 'Z'; ++option) {
+            if (option != mode && p.has_option(option)) {
+                SERIAL_ERROR_MSG("M574: tool mask must be used alone");
+                return;
+            }
+        }
+        if (mode == 'A') {
+            run_selected_tools(*mask);
+            return;
+        }
+        if (marlin_vars().print_state.get() != marlin_server::State::Idle) {
+            SERIAL_ERROR_MSG("M574 R: printer must be idle");
+            return;
+        }
+        for (auto tool : PhysicalToolIndex::all()) {
+            if ((*mask & (1u << tool.to_raw())) && (!tool.is_enabled() || !FilamentType::for_tool(tool.currently_selected_virtual_tool()))) {
+                SERIAL_ERROR_MSG("M574 R: selected tool is unavailable or unloaded");
+                return;
+            }
+        }
+        for (auto tool : PhysicalToolIndex::all()) {
+            if (*mask & (1u << tool.to_raw())) {
+                pressure_advance_calibration::invalidate_tool(tool);
+            }
+        }
         return;
     }
 

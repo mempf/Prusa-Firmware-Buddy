@@ -3,6 +3,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <feature/pressure_advance_calibration/pressure_advance_estimator.hpp>
+#include <feature/pressure_advance_calibration/waveform_cache.hpp>
 
 #include <cmath>
 #include <cstdint>
@@ -12,6 +13,24 @@
 
 using namespace pressure_advance_calibration;
 using namespace Catch::Matchers;
+
+TEST_CASE("Waveform reuse is keyed by measurement conditions, not raw request arguments") {
+    const auto key = WaveformConditions::from_request(215, 10, std::nullopt, 0.04f);
+    WaveformCacheEntry entry { key, 0, 0.12f, -0.003f }; // Zero PA is a valid winner.
+    constexpr float max_pa = 0.2f;
+    CHECK(entry.matches(WaveformConditions::from_request(215, 8, 0.8f, 0.04f), max_pa));
+    CHECK_FALSE(entry.matches(WaveformConditions::from_request(216, 8, 0.8f, 0.04f), max_pa));
+    CHECK_FALSE(entry.matches(WaveformConditions::from_request(215, 7, 0.8f, 0.04f), max_pa));
+    CHECK_FALSE(entry.matches(WaveformConditions::from_request(215, 8, 0.7f, 0.04f), max_pa));
+    CHECK_FALSE(entry.matches(WaveformConditions::from_request(215, 8, 0.8f, 0.03f), max_pa));
+
+    entry.conditions = WaveformConditions::from_request(240, 0.8f, 2.f, 0.f);
+    CHECK(entry.matches(WaveformConditions::from_request(240, 1.f, 0.6f, 0.f), max_pa));
+    entry.pa = 0.21f;
+    CHECK_FALSE(entry.matches(entry.conditions, max_pa));
+    entry = {};
+    CHECK_FALSE(entry.matches(entry.conditions, max_pa));
+}
 
 namespace {
 
@@ -302,13 +321,14 @@ TEST_CASE("pressure_advance_calibration::StepResponseAnalyzer sensor delay", "[p
     const auto reference = simulation.measure(0.02);
     REQUIRE(reference.has_value());
 
-    simulation.sensor_delay = 0.006;
+    const float sensor_delay = GENERATE(0.0017f, 0.006f);
+    simulation.sensor_delay = sensor_delay;
     const auto delayed = simulation.measure(0.02);
     REQUIRE(delayed.has_value());
-    CHECK_THAT(delayed->lag - reference->lag, WithinAbs(0.006, 0.0005));
+    CHECK_THAT(delayed->lag - reference->lag, WithinAbs(sensor_delay, 0.0005));
 
     auto config = simulation.analyzer_config(0.02);
-    config.force_delay = 0.006f;
+    config.force_delay = sensor_delay;
     const auto compensated = simulation.measure(config);
     REQUIRE(compensated.has_value());
     CHECK_THAT(compensated->lag, WithinAbs(reference->lag, 0.0005));
@@ -550,6 +570,18 @@ TEST_CASE("Trial six only extends an upper-edge waveform winner with room above 
     CHECK_THAT(sixth, WithinAbs(expected, 0.00001));
     search.add(sixth, 0.06f - sixth);
     CHECK_THAT(*search.next(sixth), WithinAbs(0.051f, 0.00001));
+}
+
+TEST_CASE("Trial six refines the better-scoring side without duplicating a scheduled probe", "[pressure_advance_calibration]") {
+    const bool lower_better = GENERATE(false, true);
+    PressureAdvanceSearch search({ .steps = 8, .waveform_search = true });
+    for (const float k : { 0.0f, 0.063f, 0.060f, 0.048f, 0.054f }) {
+        const float score = k == 0.054f ? 0.05f : (k == (lower_better ? 0.048f : 0.060f) ? 0.06f : 0.10f);
+        search.add(k, 0.06f - k, score);
+    }
+    // Future probes are 0.051 and 0.057.
+    CHECK_THAT(*search.next(0.054f), WithinAbs(lower_better ? 0.0525f : 0.0555f, 0.00001));
+    CHECK_THAT(*search.next(0.048f), WithinAbs(0.039f, 0.00001));
 }
 
 TEST_CASE("Waveform search prioritizes the 80 and 90 percent probes even with five trials", "[pressure_advance_calibration]") {

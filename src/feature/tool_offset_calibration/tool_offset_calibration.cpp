@@ -537,6 +537,10 @@ std::expected<void, tool_offset::FailureReason> Pass::measure_tool(PhysicalToolI
 
 namespace tool_offset_calibration {
 
+int16_t z_probing_temperature(PhysicalToolIndex tool) {
+    return get_tool_temperatures(tool).z_probing;
+}
+
 std::expected<void, tool_offset::FailureReason> calibrate_xy_offset(PhysicalToolIndex tool, const tool_offset::ProbingConfig &config) {
     if (!is_hardware_available()) {
         bsod("Tool offset sensor requested, but not available on this printer");

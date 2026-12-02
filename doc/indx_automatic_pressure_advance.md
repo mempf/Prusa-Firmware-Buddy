@@ -13,8 +13,34 @@ M573 S1 ; enable automatic PA; this setting survives restarts
 M573    ; report the setting and available per-tool results
 ```
 
-Disable it with `M573 S0`. Measurement requests and results are kept in RAM and
-cleared at the beginning of each print; the enable setting is persistent.
+Disable automatic use with `M573 S0`. A successful normal waveform calibration
+is saved for that physical tool across prints and power cycles. Unloading or
+changing that tool's filament invalidates it, even for the same material type.
+The firmware cannot detect an unreported spool swap while powered off.
+
+## Calibrating from the printer
+
+With the printer idle, open **Filament > Calibrate pressure advance**. Select
+one or more loaded tools (or **Select all**) and choose **Start**. This always
+measures again, even with automatic PA disabled. Each tool uses its loaded
+filament preset's **printing** temperature and 0.8/8 mm/s slow/fast filament
+speed. A custom slicer temperature can therefore require a new startup
+measurement. The serial equivalent is `M574 A5` for physical T0 and T2
+(mask `1 + 4`). On failure the batch stops rather than trying the next tool.
+After each menu measurement, the cleaner sweeps out the calibration waste,
+performs the stock 25 mm purge, autoretracts and wipes. Between selected
+tools only, it stays at the end of the wipe inside the cleaner (stock position:
+4.5 mm past the purge spot) with the print fan at 100% until the nozzle reaches
+the print-start Z-probing target (the lower of the filament preheat temperature
+and 150 °C). It then restores the previous fan speed before exiting. This wait
+does not run after the last tool, during print startup or for standalone
+diagnostics.
+
+**Auto PA results** opens the same per-tool readout as **Tune** during a print.
+To discard saved results, check the affected tools, choose **Reset selected
+results**, then confirm. **Select all** targets every loaded tool. Reset does
+not move or heat the printer or change active PA. The next enabled startup
+request for a cleared tool must measure again.
 
 ## Slicer setup
 
@@ -22,14 +48,31 @@ Before `G427`, the machine start G-code must request calibration for each used
 tool, supplying its filament temperature and feedrate:
 
 ```gcode
-M574 S0 V35 T215 F1.6 ; example: physical tool 0, 215 C, 1.6 mm/s of filament
+M574 S0 V35 T215 F1.6 ; example: slicer tool 0, 215 C, 1.6 mm/s of filament
 ```
 
 `F` is filament speed in **mm/s**, not mm/min. `V35` is accepted but ignored.
 The supplied [Orca start template](./indx_orcaslicer_start.gcode) already emits
 these requests for used non-TPU tools. Existing PrusaSlicer profiles may do so
 too; check the exported G-code. When enabled, calibration runs during the
-tool-preparation stage of `G427`, before its normal purge and cleaning.
+tool-preparation stage of `G427`, before its normal purge and cleaning. An
+ordinary request reuses the saved measurement only when temperature, effective
+slow and fast filament speeds, and PA smoothing match. Otherwise the printer
+measures again. A cache hit skips the PA measurement, not normal tool preparation.
+
+Following [hyiger's PA follow-up](https://github.com/hyiger/Prusa-Firmware-Buddy/commit/f84c144314),
+calibration extrusion counts toward wastebin fill at roughly one pellet per
+10 mm of filament, rounded up per calibration. This estimate stops one short
+of full so the next counted blob can trigger the normal empty-bin prompt.
+Cache hits add no calibration waste, and the normal purge is not included in
+this estimate. Scored waveform trials also emit a separate `pa_calib_step`
+metric point with `k` and `err` (`err` is a fraction, not a percent).
+
+Calibration uses hyiger's estimated 1.7 ms INDX load-cell ADC
+filter delay to align the force curve and correct the lag fit. It does not
+subtract a fixed amount from K. Results from the uncorrected build are not
+reused. For an A/B comparison, use **Start** from the menu on the same loaded
+tool in each build to force a fresh measurement.
 
 In each filament's start G-code, put `M573 R` immediately **after** its existing
 `M572` pressure-advance command:
@@ -60,7 +103,10 @@ to reproduce the 1.5/6 mm/s pair used in earlier tests.
 Calibration still defaults to eight PA values
 and a 5 ms weighted RMS fit residual.
 
-Each PA point retains 8 slow/fast cycles, with up to 16 measured transitions.
+Startup and menu measurements use **six slow/fast cycles per K**, with up to
+12 measured transitions. Queued startup requests use six cycles even if
+existing G-code supplies `C`; standalone immediate `M574 I` still defaults to
+eight and accepts `C` to override it.
 Transition lags are averaged separately for rising and falling flow, those two
 averages are combined, and all PA points feed the existing weighted fit.
 There is no additional averaging of complete calibration runs. Missing-data,
@@ -224,7 +270,10 @@ that probe (bounded by the PA ceiling). These are probe locations, not a
 correction applied to the answer. `N5` stops after the 80% and 90% probes;
 On trial 6, if the highest K tested so far leads on waveform score, the search
 tries 10% above that K instead of the 65% probe, capped at the PA ceiling.
-If the leader is already at the ceiling, the normal probe is retained. The log
+With a leader bracketed by two nonzero tested K values, trial 6 refines the
+side whose adjacent K had lower RMS. It bisects the gap up to the nearest
+tested or still-scheduled probe on that side. At the lowest nonzero K or the
+upper ceiling the 65% fallback is retained. The log
 flags a final winner with no higher tested neighbor. `B`/`H` are
 diagnostic-only and explicit `P`/`Q` scans retain their old fitted result.
 Use `M573 R` after `M572` to print with the new automatic result; a later
@@ -244,7 +293,7 @@ physical tool (`-` means no result). For an automatic selection, the row also
 shows the measured mean rising/falling lag of the winning trial in milliseconds
 (positive = force responded late, negative = early) and its RMS force error.
 A fitted `P`/`Q` scan shows PA alone, since the fitted value need not have been
-tested. These are selections for the current print, not live PA readbacks:
+tested. These are calibration results, not live PA readbacks:
 a later `M572` or `M900` can change active PA. Diagnostic-only scans do not
 replace a selection. The display introduces no extra dwell.
 
@@ -259,3 +308,19 @@ ctest --test-dir build/tests -L '^parking$' --output-on-failure
 Estimator tests cover synthetic force signals, motion deviations, missing
 samples, timing wraparound and invalid fits. They do not validate physical
 load-cell behavior, nozzle clearance or calibration accuracy.
+
+### Checking filament changes on the printer
+
+1. With results saved for two loaded tools, dock and re-pick each tool.
+   `M573` should still report both results.
+2. Change one spool to another of the **same material** using the filament
+   change menu. Only that physical tool's result should disappear, and it
+   should stay absent after a restart.
+3. With the side sensors enabled, remove filament from a parked tool while
+   another is picked. The parked tool's result should disappear, not the
+   picked tool's. On a runout with SpoolJoin, only the exhausted tool loses
+   its result; the already-loaded replacement tool keeps its own.
+
+A spool exchanged while the printer is off without an intervening observation
+of an empty slot cannot be distinguished by a presence sensor. Use the filament
+change flow or recalibrate after such a swap.

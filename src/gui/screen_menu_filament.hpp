@@ -9,6 +9,10 @@
 #include "MItem_menus.hpp"
 #include "MItem_tools.hpp"
 #include <option/has_toolchanger.h>
+#include <option/has_pressure_advance_calibration.h>
+#if HAS_PRESSURE_ADVANCE_CALIBRATION()
+    #include "screen_menu_calibrate_pressure_advance.hpp"
+#endif
 #include <option/has_wastebin_fill_tracking.h>
 #include <gui/screen/filament/screen_filaments_loaded.hpp>
 
@@ -31,6 +35,9 @@ using ScreenMenuFilament__ = ScreenMenu<GuiDefaults::MenuFooter,
 #endif
     MI_CHANGE,
     MI_PURGE,
+#if HAS_PRESSURE_ADVANCE_CALIBRATION()
+    MI_CALIBRATE_PRESSURE_ADVANCE,
+#endif
     MI_FILAMENT_MANAGEMENT //
     >;
 

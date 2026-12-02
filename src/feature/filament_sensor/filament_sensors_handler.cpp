@@ -13,6 +13,11 @@
 #include <bsod/bsod.h>
 #include <option/has_selftest.h>
 
+#include <option/has_pressure_advance_calibration.h>
+#if HAS_PRESSURE_ADVANCE_CALIBRATION()
+    #include <feature/pressure_advance_calibration/pressure_advance_calibration.hpp>
+#endif
+
 #include <option/has_toolchanger.h>
 #if HAS_TOOLCHANGER()
     #include <Marlin/src/module/prusa/toolchanger.h>
@@ -140,13 +145,25 @@ void FilamentSensors::step() {
     }
 
     // Run cycle to evaluate state of all sensors (even those not active)
-    for_all_sensors([](IFSensor &s, PhysicalToolIndex, bool) {
+    for_all_sensors([](IFSensor &s, [[maybe_unused]] PhysicalToolIndex tool, [[maybe_unused]] bool is_side) {
+#if HAS_PRESSURE_ADVANCE_CALIBRATION()
+        const auto previous_state = s.get_state();
+#endif
         if (s.is_enabled()) {
             s.cycle();
         }
 
         s.record_state();
         s.check_for_events();
+#if HAS_PRESSURE_ADVANCE_CALIBRATION()
+        // INDX side sensors stay with the spool, even when its tool is docked.
+        // Include first observation of an empty slot after power-up; do not
+        // mistake initialization with an already-loaded spool for a new load.
+        const bool became_empty = s.get_state() == FilamentSensorState::NoFilament && previous_state != FilamentSensorState::NoFilament;
+        if (is_side && (became_empty || s.last_event() == IFSensor::Event::filament_inserted)) {
+            pressure_advance_calibration::invalidate_tool(tool);
+        }
+#endif
     });
 
     // Update logical sensors states

@@ -22,6 +22,9 @@
 
 namespace pressure_advance_calibration {
 
+/// Print startup and menu measurements use the same cycle count.
+inline constexpr uint8_t startup_cycles = 6;
+
 /// What to calibrate the pressure advance for
 struct Request {
     /// [°C]
@@ -103,21 +106,21 @@ const char *to_string(Failure failure);
 /// @returns whether the user has the calibration turned on. Nothing gets calibrated or applied otherwise.
 bool is_enabled();
 
-/// Has the pressure advance of the tool calibrated the next time run_requested() is called for it
+/// Queue a startup request and unselect any earlier per-print value for that tool.
 void request(PhysicalToolIndex tool, const Request &request);
 
-/// Calibrates the pressure advance of the tool, if it has been requested.
+/// Selects a matching retained waveform or calibrates the tool if requested.
 /// The tool has to be picked, with its nozzle at the purge position of the nozzle cleaner.
 /// Leaves the nozzle there again, hot and with a blob on it.
 void run_requested(PhysicalToolIndex tool);
 
-/// Calibrates the pressure advance of the picked tool right away.
+/// Calibrates the pressure advance of the picked tool right away, never reusing a cached result.
 /// Takes the nozzle to the nozzle cleaner and leaves it there, purged and cleaned.
 /// @returns the calibrated pressure advance [s], or nullopt after a successful diagnostic sequence.
 /// Diagnostics leave stored results unchanged.
-std::expected<std::optional<float>, Failure> run_now(const Request &request);
+std::expected<std::optional<float>, Failure> run_now(const Request &request, bool cool_before_exit = false);
 
-/// @returns the calibrated pressure advance of the tool [s], if there is one
+/// @returns the calibrated pressure advance selected for this print [s], if there is one
 std::optional<float> result(PhysicalToolIndex tool);
 
 struct SelectedResult {
@@ -131,15 +134,20 @@ struct SelectedResult {
     bool operator==(const SelectedResult &) const = default;
 };
 
-/// Thread-safe snapshot for the GUI. A selected value need not be the active PA.
+/// Thread-safe GUI snapshot, including the last retained waveform if none was selected this print.
+/// A selected value need not be the active PA.
 std::optional<SelectedResult> selected_result(PhysicalToolIndex tool);
 
 /// Sets the pressure advance to the calibrated one of the picked tool.
 /// @returns whether there was one to set
 bool apply();
 
-/// Forgets all the requests and calibrated values
+/// Forgets all requests and per-print selections; retained waveforms survive until filament changes.
 void reset();
+
+/// On a filament lifecycle event, forget both the per-print selection and the retained waveform.
+/// A pending startup request may still measure the new filament.
+void invalidate_tool(PhysicalToolIndex tool);
 
 /// Takes a load cell reading with the extruder position at the same instant.
 /// To be called from wherever the load cell is read, always from the same context.
