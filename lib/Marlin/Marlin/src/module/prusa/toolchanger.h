@@ -34,7 +34,11 @@ public:
      * @param z_return when true, printer will go to return_position.z after toolchange is complete, false will leave Z in last state (possibly lifted by z_lift)
      * @return true if toolchange was successful
      */
+    #if HAS_INDX()
+    [[nodiscard]] bool tool_change(const std::variant<PhysicalToolIndex, NoTool> new_tool, tool_return_t return_type, xyz_pos_t return_position, tool_change_lift_t z_lift = tool_change_lift_t::full_lift, bool z_return = true, bool fast_staging = false);
+    #else
     [[nodiscard]] bool tool_change(const std::variant<PhysicalToolIndex, NoTool> new_tool, tool_return_t return_type, xyz_pos_t return_position, tool_change_lift_t z_lift = tool_change_lift_t::full_lift, bool z_return = true);
+    #endif
 
     float calc_z_raise(tool_return_t return_type, xyz_pos_t return_position, tool_change_lift_t z_lift, bool levelling_active) const;
 
@@ -360,7 +364,7 @@ private:
      * @param tool this tool
      * @return true on success
      */
-    [[nodiscard]] bool pickup(PhysicalToolIndex tool);
+    [[nodiscard]] bool pickup(PhysicalToolIndex tool, bool fast_staging);
 
     /**
      * @brief Execute the physical pickup sequence: move to dock, lock nozzle, exit.
@@ -368,14 +372,14 @@ private:
      * @param tool this tool
      * INDX_TODO: Do homing moves to makes sure we dont crash and crash the printer
      */
-    bool pickup_procedure(PhysicalToolIndex tool);
+    bool pickup_procedure(PhysicalToolIndex tool, bool fast_staging);
 
     /**
      * @brief Park tool.
      * @param tool this tool
      * @return true on success
      */
-    [[nodiscard]] bool park(PhysicalToolIndex tool);
+    [[nodiscard]] bool park(PhysicalToolIndex tool, bool &fast_staging);
 
     /**
      * @brief Execute the physical park sequence: move to dock, unlock, release nozzle, exit.
@@ -383,7 +387,7 @@ private:
      * @param tool this tool
      * INDX_TODO: Do homing moves to makes sure we dont crash and crash the printer
      */
-    bool park_procedure(PhysicalToolIndex tool);
+    bool park_procedure(PhysicalToolIndex tool, bool fast_staging);
 
     /// Commit parked state (NoTool active, persisted, head open, loadcell reset).
     void commit_park(PhysicalToolIndex previous_tool);

@@ -57,7 +57,8 @@
 bool tool_change(const std::variant<VirtualToolIndex, PhysicalToolIndex, NoTool> new_tool,
                  [[maybe_unused]] tool_return_t return_type /*= tool_return_t::to_current*/,
                  [[maybe_unused]] tool_change_lift_t z_lift /*= tool_change_lift_t::full_lift*/,
-                 [[maybe_unused]] bool z_return /*= true*/){
+                 [[maybe_unused]] bool z_return /*= true*/,
+                 [[maybe_unused]] bool fast_staging /*= false*/){
 
   #if HAS_MMU2()
     match(new_tool,
@@ -74,7 +75,11 @@ bool tool_change(const std::variant<VirtualToolIndex, PhysicalToolIndex, NoTool>
       [](PhysicalToolIndex physical_tool) -> MaybePhysical { return physical_tool; },
       [](NoTool) -> MaybePhysical { return NoTool{}; }
     );
-    return prusa_toolchanger.tool_change(maybe_physical, return_type, current_position.xyz(), z_lift, z_return);
+    #if HAS_INDX()
+      return prusa_toolchanger.tool_change(maybe_physical, return_type, current_position.xyz(), z_lift, z_return, fast_staging);
+    #else
+      return prusa_toolchanger.tool_change(maybe_physical, return_type, current_position.xyz(), z_lift, z_return);
+    #endif
 
   #else
     #error Not implemented

@@ -1463,6 +1463,17 @@ bool print_preview() {
         ;
 }
 
+#if HAS_INDX()
+bool can_use_fast_indx_transit() {
+    #if HAS_CRASH_DETECTION()
+    if (crash_s.get_state() == Crash_s::REPLAY) {
+        return false;
+    }
+    #endif
+    return server.print_state == State::Printing;
+}
+#endif
+
 bool is_printing() {
     switch (marlin_vars().print_state) {
     case State::Aborted:

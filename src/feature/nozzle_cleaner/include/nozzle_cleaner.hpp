@@ -1,6 +1,8 @@
 #pragma once
 
 #include <gcode/inject_queue_actions.hpp>
+#include <algorithm>
+#include <cmath>
 #include <optional>
 #include <string_view>
 #include <str_utils.hpp>
@@ -80,6 +82,23 @@ enum class Sequence : uint16_t {
 #endif
     _cnt,
 };
+
+#if HAS_INDX()
+std::optional<Sequence> executing_sequence();
+
+inline float limit_coreone_cleaner_feedrate(float feedrate, float dx, float dy, std::optional<Sequence> sequence) {
+    if (sequence == Sequence::enter_cleaner || sequence == Sequence::exit_cleaner) {
+        return feedrate;
+    }
+
+    // Preserve the original CoreXY motor-speed budget for sweeps, including diagonals.
+    const float motor_distance = std::abs(dx) + std::abs(dy);
+    if (motor_distance == 0) {
+        return feedrate;
+    }
+    return std::min(feedrate, 350.f * std::hypot(dx, dy) / motor_distance);
+}
+#endif
 
 /// Count of sequences exposed via G12. Excludes internal-only sequences.
 #if HAS_INDX()
