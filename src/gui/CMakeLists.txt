@@ -116,6 +116,10 @@ if(HAS_TOOLCHANGER)
   target_sources(firmware PRIVATE screen_menu_filament_changeall.cpp)
 endif()
 
+if(HAS_PRESSURE_ADVANCE_CALIBRATION)
+  target_sources(firmware PRIVATE screen_menu_calibrate_pressure_advance.cpp)
+endif()
+
 if(HAS_MODULAR_BED)
   target_sources(firmware PRIVATE screen_menu_modular_bed.cpp)
 endif()

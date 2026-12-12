@@ -1,6 +1,10 @@
 #include "PrusaGcodeSuite.hpp"
 
 #include <option/has_filament_heatbreak_param.h>
+#include <option/has_pressure_advance_calibration.h>
+#if HAS_PRESSURE_ADVANCE_CALIBRATION()
+    #include <feature/pressure_advance_calibration/pressure_advance_calibration.hpp>
+#endif
 
 #include <common/aggregate_arity.hpp>
 #include <filament.hpp>
@@ -192,7 +196,11 @@ void PrusaGcodeSuite::M865() {
 
     /// MUST be after set_parameters. In case of pendingadhoc -> adhoc loading, the data is copied
     if (auto load = p.option<uint8_t, uint8_t, uint8_t>('L', 0, VirtualToolIndex::count - 1)) {
-        config_store().set_filament_type(VirtualToolIndex::from_raw(*load), filament_type);
+        const auto tool = VirtualToolIndex::from_raw(*load);
+#if HAS_PRESSURE_ADVANCE_CALIBRATION()
+        pressure_advance_calibration::invalidate_tool(tool.to_physical());
+#endif
+        config_store().set_filament_type(tool, filament_type);
     }
 
     if (filament_type != FilamentType::none) {

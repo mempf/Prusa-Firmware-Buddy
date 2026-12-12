@@ -69,6 +69,18 @@ void WastebinWatcher::account_ramming() {
     account(wastebin_volumes::RAMMING_RELATIVE_VOLUME);
 }
 
+void WastebinWatcher::account_extruded_filament(float length) {
+    if (!std::isfinite(length) || length <= 0) {
+        return;
+    }
+    constexpr float purge_length_mm = 25.f; // Stock G750 purge
+    // Leave the full-bin transition to a normal cleaner sequence.
+    const float room = static_cast<float>(capacity()) - 1.f - fill_level();
+    if (room > 0) {
+        account(std::min(length * (wastebin_volumes::PURGE_RELATIVE_VOLUME / purge_length_mm), room));
+    }
+}
+
 void WastebinWatcher::account(float pellets) {
     if (pellets == 0.f) {
         return;

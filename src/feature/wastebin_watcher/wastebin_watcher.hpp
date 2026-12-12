@@ -40,6 +40,9 @@ public:
     /// full already when the print started; call it only where the gcode stream may be held.
     void react_if_full();
 
+    /// [Marlin thread only] Count loose extrusion in mm of filament without triggering a pause.
+    void account_extruded_filament(float length);
+
     /// [Marlin thread only] Park clear of the cleaner, block the gcode stream until the user
     /// confirms the bin is empty, then (mid-print) reheat over the cleaner and return.
     /// \p full also offers Ignore on the prompt (stop checking the bin for the rest of this print).

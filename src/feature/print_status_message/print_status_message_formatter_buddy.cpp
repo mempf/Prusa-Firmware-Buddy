@@ -10,9 +10,15 @@
 #endif
 
 #include <option/has_translations.h>
+#include <option/has_pressure_advance_calibration.h>
+#if HAS_PRESSURE_ADVANCE_CALIBRATION()
+    #include <feature/pressure_advance_calibration/pressure_advance_calibration.hpp>
+#endif
 
 #include <bsod/bsod.h>
 #include <utils/string_builder.hpp>
+
+#include <utility>
 
 using Message = PrintStatusMessage;
 
@@ -60,6 +66,11 @@ static constexpr EnumArray<Message::Type, const char *, Message::Type::_cnt> mes
 #endif
 #if HAS_NOZZLE_CLEANER_LITE()
         { Message::Type::nozzle_cleaner_lite, N_("Nozzle cleaning") },
+#endif
+#if HAS_PRESSURE_ADVANCE_CALIBRATION()
+        { Message::Type::pressure_advance_calibrating, N_("PA calibration") },
+        { Message::Type::pressure_advance_calibrated, N_("Selected PA") },
+        { Message::Type::pressure_advance_calibration_failed, N_("PA failed") },
 #endif
 };
 
@@ -165,6 +176,49 @@ void PrintStatusMessageFormatterBuddy::format(StringBuilder &target, const Messa
     case Message::Type::tool_offset_calibrating: {
         const auto d = std::get<PrintStatusMessageDataToolProgress>(msg.data);
         target.append_printf("\nT%i (%i/%i)", (int)(d.tool + 1), (int)d.progress.current, (int)d.progress.target);
+        break;
+    }
+#endif
+
+#if HAS_PRESSURE_ADVANCE_CALIBRATION()
+    case Message::Type::pressure_advance_calibrating: {
+        const auto d = std::get<PrintStatusMessageDataPaTrial>(msg.data);
+        target.append_printf(" T%i", d.tool + 1);
+        if (d.trial) {
+            target.append_printf(" %u/%u\n", d.trial, d.total);
+            target.append_string_view(_("Testing"));
+            target.append_printf(": %.4f", static_cast<double>(d.testing));
+            // Trial 2 only has the unadvanced baseline to compare against.
+            if (d.trial > 2 && d.best >= 0) {
+                target.append_string("\n");
+                target.append_string_view(_("Best so far"));
+                target.append_printf(": %.4f", static_cast<double>(d.best));
+            }
+        }
+        break;
+    }
+
+    case Message::Type::pressure_advance_calibrated: {
+        // The progress holds the calibrated pressure advance
+        const auto d = std::get<PrintStatusMessageDataToolProgress>(msg.data);
+        target.append_printf("\nT%i: %.4f", (int)(d.tool + 1), static_cast<double>(d.progress.current));
+        break;
+    }
+
+    case Message::Type::pressure_advance_calibration_failed: {
+        // The progress holds what went wrong
+        const auto d = std::get<PrintStatusMessageDataToolProgress>(msg.data);
+        // Keep the tool on the header line so the reason has two rows to wrap.
+        target.append_printf(" T%i", (int)(d.tool + 1));
+        if (d.progress.current >= 0 && d.progress.current < std::to_underlying(pressure_advance_calibration::Failure::_cnt)) {
+            const char *reason = pressure_advance_calibration::to_string(static_cast<pressure_advance_calibration::Failure>(d.progress.current));
+            target.append_string("\n");
+    #if HAS_TRANSLATIONS()
+            target.append_string_view(_(reason));
+    #else
+            target.append_string(reason);
+    #endif
+        }
         break;
     }
 #endif
