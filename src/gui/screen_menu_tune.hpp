@@ -22,6 +22,10 @@
 #include <option/has_chamber_filtration_api.h>
 #include <option/has_indx.h>
 #include <option/has_wastebin_counter.h>
+#include <option/has_pressure_advance_calibration.h>
+#if HAS_PRESSURE_ADVANCE_CALIBRATION()
+    #include <gui/menu_item/specific/menu_items_pressure_advance_calibration.hpp>
+#endif
 #include <option/has_lights_menu.h>
 #include <device/board.h>
 #include <gui/screen/screen_m600.hpp>
@@ -67,6 +71,9 @@ using ScreenMenuTune__ = ScreenMenu<EFooter::On, MI_RETURN,
     MI_LIVE_ADJUST_Z, // position with loadcell
 #endif
     MI_FLOW_FACTOR,
+#if HAS_PRESSURE_ADVANCE_CALIBRATION()
+    MI_AUTO_PA_RESULTS,
+#endif
 #if EXTRUDERS > 1
     MI_FLOW_FACTORS,
 #endif

@@ -37,6 +37,11 @@
     #include <feature/filament_tracker/filament_tracker.hpp>
 #endif
 
+#include <option/has_pressure_advance_calibration.h>
+#if HAS_PRESSURE_ADVANCE_CALIBRATION()
+    #include <feature/pressure_advance_calibration/pressure_advance_calibration.hpp>
+#endif
+
 #include <option/has_crash_detection.h>
 #if HAS_CRASH_DETECTION()
     #include <feature/prusa/crash_recovery.hpp>
@@ -353,6 +358,10 @@ bool SpoolJoin::do_join(VirtualToolIndex current_virtual_tool) {
 
     // Make the spool join seamless in terms of E stepper position
     sync_e_position_to(orig_e_pos);
+
+    #if HAS_PRESSURE_ADVANCE_CALIBRATION()
+    pressure_advance_calibration::apply_for_spool_join(current_physical_tool, new_physical_tool);
+    #endif
 
 #elif HAS_MMU2()
     MMU2::mmu2.tool_change_full(new_virtual_tool.to_raw());

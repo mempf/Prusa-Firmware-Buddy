@@ -22,6 +22,9 @@ enum class Context {
     Calibration, ///< Invoked from a calibration wizard. Skips auto-clean; failure just returns false. Calibrates all enabled tools.
 };
 
+/// Post-clean nozzle target used before Z probing during print startup.
+int16_t z_probing_temperature(PhysicalToolIndex tool);
+
 /// Snapshot of where the calibration is in its per-tool loop.
 /// Passed to ProgressCallback once per tool, at the start of that tool's iteration.
 struct ProgressReport {
