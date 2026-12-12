@@ -2,6 +2,9 @@
 
 #include <cstring>
 #include <option/bootloader.h>
+#include <option/board_is_master_board.h>
+#include <option/has_indx.h>
+#include <printers.h>
 #include <option/enable_translation_cs.h>
 #include <option/enable_translation_de.h>
 #include <option/enable_translation_es.h>
@@ -23,6 +26,11 @@ constexpr const uint16_t project_version_minor = FW_VERSION_MINOR;
 constexpr const uint16_t project_version_patch = FW_VERSION_PATCH;
 
 const char project_version_full[] = STR(FW_VERSION_FULL);
+#if PRINTER_IS_PRUSA_COREONE() && HAS_INDX() && BOARD_IS_MASTER_BOARD()
+const char project_version_connect[] = STR(FW_VERSION);
+#else
+const char project_version_connect[] = STR(FW_VERSION_FULL);
+#endif
 
 const char project_version_suffix[] = STR(FW_VERSION_SUFFIX);
 

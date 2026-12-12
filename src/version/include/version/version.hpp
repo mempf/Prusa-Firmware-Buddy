@@ -16,6 +16,9 @@ extern const uint16_t project_version_patch;
 /// Full project's version (4.0.3-BETA+1035.PR111.B4)
 extern const char project_version_full[];
 
+/// Version advertised to Connect and in outgoing HTTP requests.
+extern const char project_version_connect[];
+
 /// Project's version suffix (-BETA+1035.PR111.B4)
 extern const char project_version_suffix[];
 
