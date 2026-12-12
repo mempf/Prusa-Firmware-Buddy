@@ -25,6 +25,10 @@
 #include "bsod.h"
 #include <utils/variant_utils.hpp>
 #include <tool_index.hpp>
+#include <option/has_indx.h>
+#if HAS_INDX()
+  #include <marlin_server.hpp>
+#endif
 
 #include <option/has_tool_mapping.h>
 #if HAS_TOOL_MAPPING()
@@ -113,7 +117,11 @@ void GcodeSuite::T() {
   if (z_lift > tool_change_lift_t::_last_item) z_lift = tool_change_lift_t::full_lift; // invalid input, use full_lift
   bool z_down = parser.byteval('D', 1);
 
-  tool_change(stdext::to_variant(virtual_tool), return_type, z_lift, z_down);
+  #if HAS_INDX()
+    tool_change(stdext::to_variant(virtual_tool), return_type, z_lift, z_down, marlin_server::can_use_fast_indx_transit());
+  #else
+    tool_change(stdext::to_variant(virtual_tool), return_type, z_lift, z_down);
+  #endif
 }
 
 /** @}*/

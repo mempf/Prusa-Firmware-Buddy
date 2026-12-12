@@ -129,6 +129,11 @@ bool printer_idle();
 // returns true if printer is printing, else false;
 bool is_printing();
 
+#if HAS_INDX()
+/// True for active printing, excluding crash replay.
+bool can_use_fast_indx_transit();
+#endif
+
 /// \returns whether the server is currently processing or has queued any gcodes, motion and such
 bool is_processing();
 

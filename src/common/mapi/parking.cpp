@@ -30,6 +30,14 @@ static_assert(sizeof(ParkingPosition::AtLeast) == 8);
 
 const ParkArgs ParkArgs::default_args {};
 
+ParkArgs ParkArgs::for_toolchange() {
+    ParkArgs args;
+#if HAS_INDX() && PRINTER_IS_PRUSA_COREONE() && !defined(_DEBUG)
+    args.xy_free_travel_feedrate = 500.f;
+#endif
+    return args;
+}
+
 #if HAS_INDX()
 /// Positions that get apply_nozzle_cleaner_offset() applied are relative to the nozzle cleaner,
 /// so they must lie in the wastebin area, otherwise applying the offset makes no sense
@@ -267,7 +275,7 @@ namespace {
 
     public:
         /// Can apply retraction as well, depending on the PrintArgs
-        void move(const xyz_pos_t &target, feedRate_t fr_mm_s) {
+        void move(const xyz_pos_t &target, feedRate_t fr_mm_s, bool free_travel = false) {
             static constexpr PrepareMoveHints hints {
                 .scale_feedrate = false,
                 .move {
@@ -300,7 +308,10 @@ namespace {
 
             // This will be a nop if the move with retraction reached the target XYZ already
             target_xyze.set(target);
-            prepare_move_to(target_xyze, fr_mm_s, hints);
+            const bool tune_xy = free_travel && args_.xy_free_travel_feedrate.has_value()
+                && target_xyze.z == current_position.z && target_xyze.e == current_position.e
+                && target_xyze.xy() != current_position.xy();
+            prepare_move_to(target_xyze, tune_xy ? args_.xy_free_travel_feedrate.value() : fr_mm_s, hints);
         }
 
         /// Can apply retraction and Z ramp as well, depending on the PrintArgs
@@ -314,7 +325,7 @@ namespace {
         }
 
         /// Can apply retraction and Z ramp as well, depending on the PrintArgs
-        void move_xy(const xy_pos_t &target) {
+        void move_xy(const xy_pos_t &target, bool free_travel = false) {
             if (args_.z_ramp_slope > 0) {
                 // Do a parallel Z move with the XY move with a CONSTANT SLOPE.
                 //
@@ -346,7 +357,7 @@ namespace {
             }
 
             // This will be a nop if the Z ramp move reached the target XY
-            move(xyz_pos_t { target.x, target.y, current_position.z }, fr_xy);
+            move(xyz_pos_t { target.x, target.y, current_position.z }, fr_xy, free_travel);
         }
 
         /// Can apply retraction as well, depending on the PrintArgs
@@ -546,7 +557,11 @@ bool park(const ParkingPosition &parking_position, const ParkArgs &args) {
 #if HAS_NOZZLE_CLEANER()
         p.pre_park_move_pattern(park_destination.xy());
 #endif
-        p.move_xy(park_destination.xy());
+        bool free_travel = true;
+#if HAS_INDX()
+        free_travel = current_position.x <= X_WASTEBIN_SAFE_POINT && park_destination.x <= X_WASTEBIN_SAFE_POINT;
+#endif
+        p.move_xy(park_destination.xy(), free_travel);
         return true;
     };
 

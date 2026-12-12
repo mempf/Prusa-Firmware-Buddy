@@ -91,7 +91,7 @@ bool PrusaToolChanger::pick_any_tool(tool_return_t return_type, xyz_pos_t return
     return false;
 }
 
-bool PrusaToolChanger::tool_change(const std::variant<PhysicalToolIndex, NoTool> new_tool, tool_return_t return_type, xyz_pos_t return_position, tool_change_lift_t z_lift, bool z_return) {
+bool PrusaToolChanger::tool_change(const std::variant<PhysicalToolIndex, NoTool> new_tool, tool_return_t return_type, xyz_pos_t return_position, tool_change_lift_t z_lift, bool z_return, bool fast_staging) {
     // WARNING: called from default(marlin) task
 
     quick_stopped = false;
@@ -170,13 +170,14 @@ bool PrusaToolChanger::tool_change(const std::variant<PhysicalToolIndex, NoTool>
         }
 
         // Home X and Y if needed
+        fast_staging = fast_staging && std::holds_alternative<PhysicalToolIndex>(new_tool) && can_move_safely();
         if (!ensure_safe_move()) {
             return false;
         }
 
         // Park old tool
         if (std::holds_alternative<PhysicalToolIndex>(old_tool)) {
-            if (!park(std::get<PhysicalToolIndex>(old_tool))) {
+            if (!park(std::get<PhysicalToolIndex>(old_tool), fast_staging)) {
                 return false;
             }
         }
@@ -194,7 +195,7 @@ bool PrusaToolChanger::tool_change(const std::variant<PhysicalToolIndex, NoTool>
             }
 
             // Pick new tool
-            if (!pickup(std::get<PhysicalToolIndex>(new_tool))) {
+            if (!pickup(std::get<PhysicalToolIndex>(new_tool), fast_staging)) {
                 return false;
             }
         }
@@ -434,7 +435,8 @@ bool PrusaToolChanger::manual_tool_park(std::optional<PhysicalToolIndex> tool) {
         log_info(PrusaToolChanger, "Bump to dock %u succeeded, parking tool", t.to_raw());
         set_active_extruder(t);
         persist_last_picked_tool(t);
-        if (!park(t)) {
+        bool fast_staging = false;
+        if (!park(t, fast_staging)) {
             log_warning(PrusaToolChanger, "Manual park of tool #%u failed", t.to_raw());
             return DockResult::failed;
         }
@@ -560,7 +562,7 @@ xy_pos_t PrusaToolChanger::tool_park_position(PhysicalToolIndex tool) {
     return xy_pos_t { .x = info.dock_x, .y = info.dock_y + DOCK_SAFE_Y_OFFSET };
 }
 
-bool PrusaToolChanger::park_procedure(PhysicalToolIndex tool) {
+bool PrusaToolChanger::park_procedure(PhysicalToolIndex tool, bool fast_staging) {
     // Invalidate nozzle presence data during park — the physical state is changing,
     // so the last reported result is stale until a fresh modbus read arrives.
     buddy::puppies::indx.invalidate_nozzle_data();
@@ -571,7 +573,7 @@ bool PrusaToolChanger::park_procedure(PhysicalToolIndex tool) {
     const auto park_pos = tool_park_position(tool);
 
     // Move to dock X, then to safe Y in front of dock
-    mapi::park({ .x = park_pos.x, .y = park_pos.y });
+    mapi::park({ .x = park_pos.x, .y = park_pos.y }, fast_staging ? mapi::ParkArgs::for_toolchange() : mapi::ParkArgs {});
     planner.synchronize();
 
     // Approach unlock position
@@ -608,7 +610,7 @@ void PrusaToolChanger::commit_park(PhysicalToolIndex previous_tool) {
     persist_last_picked_tool(NoTool {});
 }
 
-bool PrusaToolChanger::park(PhysicalToolIndex tool) {
+bool PrusaToolChanger::park(PhysicalToolIndex tool, bool &fast_staging) {
     uint8_t max_retry_cnt = 2;
 
     // On bail-out, reconcile active_extruder with what the sensor sees.
@@ -621,12 +623,15 @@ bool PrusaToolChanger::park(PhysicalToolIndex tool) {
     };
 
     for (;;) {
+        fast_staging = fast_staging && can_move_safely();
         if (!ensure_safe_move()) {
             return false; // We cannot even home, abort the print
         }
-        if (park_procedure(tool)) {
+        if (park_procedure(tool, fast_staging)) {
             break; // Successful park, nozzle verified gone
         }
+        // Keep both the retry and the subsequent pickup at stock speed.
+        fast_staging = false;
         head_open = false;
         ensure_tool_homeable(tool);
         invalidate_xy_homing();
@@ -743,14 +748,14 @@ PrusaToolChanger::ToolchangeFailureAction PrusaToolChanger::apply_failure_action
     return action;
 }
 
-bool PrusaToolChanger::pickup_procedure(PhysicalToolIndex tool) {
+bool PrusaToolChanger::pickup_procedure(PhysicalToolIndex tool, bool fast_staging) {
     ensure_head_open(tool);
 
     const PrusaToolInfo &info = get_tool_info(tool, /*check_calibrated=*/true);
     const float safe_y = info.dock_y + DOCK_SAFE_Y_OFFSET;
 
     // Move to dock X, then to safe Y in front of dock
-    mapi::park({ .x = info.dock_x, .y = safe_y });
+    mapi::park({ .x = info.dock_x, .y = safe_y }, fast_staging ? mapi::ParkArgs::for_toolchange() : mapi::ParkArgs {});
     planner.synchronize();
 
     // Move into dock — nozzle enters head
@@ -792,15 +797,17 @@ bool PrusaToolChanger::pickup_procedure(PhysicalToolIndex tool) {
     return true;
 }
 
-bool PrusaToolChanger::pickup(PhysicalToolIndex tool) {
+bool PrusaToolChanger::pickup(PhysicalToolIndex tool, bool fast_staging) {
     uint8_t max_retry_cnt = 1;
     for (;;) {
+        fast_staging = fast_staging && can_move_safely();
         if (!ensure_safe_move()) {
             return false; // We cannot even home, abort the print
         }
-        if (pickup_procedure(tool)) {
+        if (pickup_procedure(tool, fast_staging)) {
             break; // success — nozzle verified, locked, and exited dock
         }
+        fast_staging = false;
         head_open = false;
         ensure_tool_homeable(tool);
         invalidate_xy_homing();
