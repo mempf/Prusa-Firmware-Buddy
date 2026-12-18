@@ -1,0 +1,11 @@
+--- toolchange.gcode
++++ toolchange.gcode
+@@ -3 +3 @@
+-  local speed_tc = min(travel_speed, 350.0) * 60;
++  local speed_tc = min(travel_speed, 500.0) * 60;
+@@ -56 +56 @@
+-  M204 S7000
++  M204 P7000 T10000
+@@ -178 +178,2 @@
++  M204 T10000
+   G12 S91 ; Exit cleaning station

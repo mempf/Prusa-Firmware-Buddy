@@ -1,3 +1,9 @@
+; OrcaSlicer Prusa CORE One INDX shared 4T/8T preset (machine_start_gcode).
+; Source: https://github.com/OrcaSlicer/OrcaSlicer/blob/73b509bae6e2c43388be1c17ec69117b35bbc3fa/resources/profiles/Prusa/machine/fdm_machine_common_coreone_indx.json
+; License: GNU AGPL v3 (https://github.com/OrcaSlicer/OrcaSlicer/blob/73b509bae6e2c43388be1c17ec69117b35bbc3fa/LICENSE.txt).
+; Modified for mempf firmware: 500 mm/s travel request, M204 P7000 T10000
+; before staging, and M204 T10000 before bucket exit.
+
 {
 global retract_toolchange = 8;
 global tool_init = (0,0,0,0,0,0,0,0);

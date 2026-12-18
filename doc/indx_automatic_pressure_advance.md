@@ -63,7 +63,7 @@ Each queued slicer-tool request also covers that tool's configured Spool Join
 backups. Each physical tool measures or reuses its own matching result.
 
 Following [hyiger's PA follow-up](https://github.com/hyiger/Prusa-Firmware-Buddy/commit/f84c144314),
-calibration extrusion counts toward wastebin fill. On 9.1.0, the estimate
+calibration extrusion counts toward wastebin fill. The estimate
 scales with the measured filament length using Prusa's stock purge volume.
 It leaves one reference pellet of headroom so the normal cleaner sequence
 can trigger the empty-bin prompt.

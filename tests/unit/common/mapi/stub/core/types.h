@@ -22,6 +22,7 @@ enum class AxisHomeLevel { imprecise };
 #define PRINTER_IS_PRUSA_iX()              0
 #define Z_MIN_POS                          0.f
 #define Z_MAX_POS                          275.f
+#define Z_TRAVEL_SHORTFALL_MAX_MM           5.f
 #define Y_MAX_POS                          206.5f
 #define Z_HAND_ACCESS_POS                  (Z_MAX_POS - 50.f)
 #define Z_NOZZLE_PARK_RISE                 2.f

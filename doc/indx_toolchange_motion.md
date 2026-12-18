@@ -2,13 +2,13 @@
 
 Pass both stock `utils/build.py` flags when branding a release. For example,
 `--version-suffix=-mempf.2+17098 --version-suffix-short=-mpf.2` gives the
-splash screen, Version Info, `M115`, and PrusaLink `9.1.0-mempf.2+17098`.
-The home screen and BBF header use `9.1.0-mpf.2`. Use the actual build number
+splash screen, Version Info, `M115`, and PrusaLink `9.2.0-mempf.2+17098`.
+The home screen and BBF header use `9.2.0-mpf.2`. Use the actual build number
 in the full suffix; the short prerelease must fit in five bytes. Omitting both
 flags leaves the stock local-build naming in place.
 Following [hyiger's Connect change](https://github.com/hyiger/Prusa-Firmware-Buddy/commit/28f7e424e8d4a5460d315af5f92d83278c182714),
 Connect printer info and the outgoing `User-Agent-Version`
-header use the upstream numeric version (`9.1.0`) for file-transfer compatibility.
+header use the upstream numeric version (`9.2.0`) for file-transfer compatibility.
 
 The optional [automatic pressure-advance port](./indx_automatic_pressure_advance.md)
 is separate from these motion changes. It is off by default and adds calibration
@@ -95,8 +95,25 @@ To retain the faster profile, use the 500 mm/s `speed_tc` clamp above,
 `M204 P7000 T10000` before toolchange staging, and `M204 T10000` before
 cleaner exit. Leave the stock heating, extrusion, and cleaner commands in place.
 
-The [OrcaSlicer start template](./indx_orcaslicer_start.gcode) can still be
-used: it retains initial bucket purging. Re-slice a multi-tool job and inspect
+For the CORE One INDX PrusaSlicer **2.5.20** bundle, copy the
+[start G-code](./indx_prusaslicer_start_2.5.20.gcode) and
+[toolchange G-code](./indx_prusaslicer_toolchange_2.5.20.gcode) into the
+matching fields under **Printer Settings → Custom G-code** in a copy of the
+preset. These modified Prusa templates retain stock Auto PA startup requests
+and the 2.5.20 pre-layer priming fix. The
+[toolchange patch](./indx_prusaslicer_toolchange_2.5.20.patch) shows the changes
+relative to stock. Set the normal-mode X/Y machine limits separately as
+described above.
+
+For OrcaSlicer's CORE One INDX 4T or 8T HF 0.4 preset, copy the
+[start G-code](./indx_orcaslicer_start.gcode) and
+[toolchange G-code](./indx_orcaslicer_toolchange.gcode) into **Machine start
+G-code** and **Change filament G-code**, respectively, in a copy of the preset.
+These are based on OrcaSlicer `main` at `73b509bae`; they retain Orca's stock
+priming logic, Auto PA startup requests, and bucket cleaning. Set normal X/Y
+machine limits separately as described above.
+
+Re-slice a multi-tool job and inspect
 a repeated-use tower change: `G12 S90` should enter the cleaner, the `G750`
 wipes should run there, and `G12 S91` should exit before tower priming.
 Already-sliced jobs will not change. No firmware reflash is required.
